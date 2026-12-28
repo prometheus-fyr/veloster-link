@@ -1,36 +1,35 @@
 # Status
 
-*(한국어: [STATUS.md](STATUS.md))*
+Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed on the real unit.
 
-Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed working on that real
-unit. It has **not** been tested on any other unit, trim, region or firmware, and no behaviour or
-portability is guaranteed. Building, modifying, flashing and running this is the runner's own
-responsibility.
+## Proven on-unit
+- **Slot takeover / screen.** cpview boots inert, auto-arms, announces READY; the launcher folds it
+  into the source order. Selecting the (former) DMB source shows our screen; **take / yield (to other
+  sources and the reverse camera) / retake all work**, no reboot, no reset. Screen 800x480.
+- **Stable boot.** READY-only announce is correct; USB kill-switch (`\MD\cpview_off.txt`) makes it
+  recoverable.
+- **On-unit H.264 decode.** A DShow graph renders MP4/H.264 through the **Alchemy** HW decoder +
+  renderer (MPEG-TS / MPEG-1 containers are unsupported → feed raw H.264).
+- **Audio routing.** Commanding phoenix to switch the active source to the SoC/USB-media path makes
+  our waveOut PCM audible (found audible at sources 3/8/10; source 3 used). Must be re-asserted on
+  every foreground entry.
+- **Input model.** Hard keys (volume, track, phone, voice, MODE) are handled centrally and are NOT
+  delivered to the foreground app as key messages — they reach a foreground app only via the
+  launcher's **ISV hook** (phoenix REMOCON), which also lets us take them. The app takes touch.
 
-## Proven (on the target unit)
-- **Slot takeover / screen.** The app boots inert, arms from USB, announces READY, and the launcher
-  folds it into the source ordering. Selecting the (former) DMB source shows our screen; **take,
-  yield (to other sources and the reverse camera) and retake all work**, across many cycles, with no
-  reboot and no reset. Screen is 800 × 480.
-- **Stable boot.** READY‑only announce is correct; the unit boots normally with the app inert, and the
-  USB kill‑switch makes slot experiments recoverable.
-- **On‑unit H.264 decode.** A DirectShow graph renders MP4/H.264 through the **Alchemy** HW
-  decoder + renderer (MPEG‑TS / MPEG‑1 containers are unsupported → feed raw H.264 instead).
-- **Audio routing.** Commanding the MICOM bridge to switch the active audio source to the SoC/
-  USB‑media path makes our waveOut PCM audible at the amplifier. The source must be re‑asserted on
-  every foreground entry (it does not auto‑select or persist).
-- **Input model.** Hard keys are global (handled by the system / active source), not delivered to the
-  foreground app; the app is driven by touch.
+## Integrated build (compiles + links; on-unit validation pending)
+`cpview` now links the whole dongle path, all in one app:
+- `app/cplink/` — `cpusb` (UWD user-mode USB), `cplink` (CarlinKit protocol, CarPlay+AA),
+  `cppush` (DShow push source → Alchemy decoder via `IGraphBuilder::Render`), `cpaudio` (waveOut),
+  `cplog` (USB-gated log, falls back to persistent `\Storage Card`, offloaded to USB on next boot).
+- The link thread auto-starts and connects when a CarlinKit dongle is plugged (no USB file).
+- Hard keys: `tools/cphook` builds `MatMessage.dll`, the kronos ISV hook; `tools/isvdeploy` installs
+  it one-tap. `tools/cpushtest` checks the decoder media type with no dongle.
 
-## In progress / open
-- **In‑slot video display.** Decode succeeds but a plain app's window stays black (the HW overlay
-  plane is shown only for the foreground slot). Next: render inside the foreground slot (cpview) to
-  confirm the plane appears.
-- **Dongle transport.** Driving the CarlinKit CPC200‑CCPA's bulk pipes from user space and carrying
-  the projection protocol over it — not yet wired up (hardware pending).
-- **End‑to‑end projection.** Push the dongle's H.264 into the Alchemy decoder, route PCM via the audio
-  source‑switch, send touch back to the phone.
-
-## Known limitations
-- The `cpvid` / `audiotest` probe windows don't exit on double‑tap (their window class is missing the
-  double‑click style); power‑cycle to exit. Cosmetic, fix pending.
+## Open / pending
+- **Dongle end-to-end** (needs the dongle). Two first-contact unknowns, each isolated to one spot:
+  (1) cpusb request-block offsets (`cpusb.c`); (2) decoder H.264 media type (`cppush.c
+  fillMediaType`, mostly auto-negotiated by Render). The log (`cplink_log.txt`) pinpoints either.
+- **Hard-key → CarPlay wiring.** The keycode map must be captured first (ISV hook log); then the
+  `WM_APP+0x20` handler + mapping is added to cpview and reflashed. Media/call key codes in cplink.h
+  are placeholders marked VERIFY.

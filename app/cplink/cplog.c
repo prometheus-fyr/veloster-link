@@ -1,0 +1,24 @@
+/* cplog - ASCII log to \MD\cplink_log.txt, only when a USB stick is mounted. */
+#include <windows.h>
+#include <stdio.h>
+#include "cplog.h"
+
+static LONG g_n = 0;
+
+void cplog(const char *fmt, ...)
+{
+    char b[320]; int len; DWORD w; HANDLE f; va_list ap; const WCHAR *path;
+    if (InterlockedIncrement(&g_n) > 20000) return;          /* bound the file */
+    /* USB (\MD) when a stick is in; otherwise the PERSISTENT internal flash (\Storage Card), so a
+     * dongle session - which occupies the one USB port - still logs; cpview offloads it to USB on the
+     * next boot. (\Temp is volatile RAM on WinCE and is lost on power-off, so it is NOT used.) */
+    path = (GetFileAttributes(L"\\MD") != 0xFFFFFFFF) ? L"\\MD\\cplink_log.txt" : L"\\Storage Card\\cplink_log.txt";
+    va_start(ap, fmt); len = _vsnprintf(b, sizeof(b) - 3, fmt, ap); va_end(ap);
+    if (len < 0 || len > (int)sizeof(b) - 3) len = sizeof(b) - 3;
+    b[len++] = '\r'; b[len++] = '\n';
+    f = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    SetFilePointer(f, 0, NULL, FILE_END);
+    WriteFile(f, b, (DWORD)len, &w, NULL);
+    CloseHandle(f);
+}

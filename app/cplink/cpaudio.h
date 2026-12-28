@@ -1,0 +1,16 @@
+/*
+ * cpaudio - real waveOut streaming sink for the dongle's PCM (CarPlay/AA audio).
+ *
+ * The amp plays this only while phoenix' active audio source is our SoC/USB-media path, so cpview
+ * calls grabAudio() (phoenix RELEASE_SOUND) around playback; cpaudio just streams PCM to waveOut.
+ * Reopens automatically when the stream format changes.
+ */
+#ifndef CPAUDIO_H
+#define CPAUDIO_H
+#include <windows.h>
+
+/* feed one PCM chunk; opens/reopens waveOut as needed. rate e.g. 44100/48000/16000, ch 1/2, bits 16. */
+void cpaudio_feed(const void *pcm, int len, int rate, int ch, int bits);
+void cpaudio_close(void);
+
+#endif /* CPAUDIO_H */
