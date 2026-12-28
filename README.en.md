@@ -1,0 +1,71 @@
+# veloster-link
+
+*(한국어: [README.md](README.md))*
+
+Wireless **CarPlay / Android Auto** on the factory LG **navigation** head unit of a
+**2014 Hyundai Veloster (1.6 GDI gasoline, PYL trim, automatic, navigation-equipped)** —
+implemented as a **native head-unit application** that drives a **CarlinKit CPC200-CCPA** wireless
+dongle directly, with **no Raspberry Pi or external board**.
+
+The app takes over an unused factory *source slot*, draws a CarPlay/AA surface, and relays
+projection video/audio/touch to and from the dongle.
+
+### Why the DMB slot
+Of the factory sources, the **DMB (terrestrial mobile-TV) source** was chosen to take over: the
+author does not use DMB, and Korea is winding its terrestrial DMB service down toward an expected
+shutdown, so on this car it is effectively an **unused slot**. Which slot counts as "unused"
+**depends on region, market and trim** — where DMB is still in use, take over a different source
+that market does not use (a satellite-radio slot, say) instead, and re-derive it on that unit.
+
+> ⚠️ **This project targets one specific unit** — the exact vehicle and head unit in
+> [`docs/HARDWARE.en.md`](docs/HARDWARE.en.md), and it was developed and validated on that unit
+> only. Firmware layout, IPC behaviour, audio routing and decode support differ across head units,
+> trims, regions and firmware versions, and **it has not been tested on any other unit.** Nothing
+> here is guaranteed portable, and flashing a bad firmware package can permanently brick a unit.
+> See *Legal & safety*.
+
+## Layout
+| Path | What it is |
+|------|------------|
+| [`app/cpview/`](app/cpview) | **Production app.** The CarPlay/AA standby screen + factory source-slot citizen (take / yield / retake, fail-safe with a USB kill-switch). |
+| [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
+| [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
+| [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
+| [`firmware-tools/`](firmware-tools) | `upgrade.lgu` unpack/repack tooling — how the app is installed (package format + key included, for interoperability). |
+| [`docs/`](docs) | Hardware profile, architecture, slot-takeover method, dev environment, methodology, status. |
+| `build.bat` | Builds every app with the eVC4 (MIPSII) toolchain. |
+
+Production code (`app/`) and test/diagnostic code (`tools/`) are kept apart on purpose.
+
+## Build & deploy
+See [`docs/BUILD.en.md`](docs/BUILD.en.md): set up the eVC4 MIPSII toolchain, run `build.bat`, copy
+the probe `.exe` to a FAT USB stick, and run it from the unit's engineering file explorer; the
+production app is installed by repacking the firmware (`firmware-tools/`).
+
+## How it works / how to continue
+[`docs/ARCHITECTURE.en.md`](docs/ARCHITECTURE.en.md) (launcher contract, audio routing, decode,
+input) and [`docs/METHODOLOGY.en.md`](docs/METHODOLOGY.en.md) (how this was reverse-engineered and
+how to extend it, written so it can be followed with an AI assistant). Current state:
+[`docs/STATUS.en.md`](docs/STATUS.en.md).
+
+## What is **not** in this repo
+To stay lawful (no copyright infringement) this repo ships **only original code, documentation, and
+interoperability tooling** — **never LG's own binaries**:
+
+- **No LG firmware image (`*.lgu`), no extracted firmware entries, no `NK.bin`, no `Abraham.exe`.**
+  The repack tooling needs you to supply those from **your own** unit (paths via environment
+  variables; see [`firmware-tools/README.en.md`](firmware-tools/README.en.md)).
+- The `upgrade.lgu` **package format and key** and the repack scripts **are** included — they are
+  interoperability information for the owner of the same unit, not LG software.
+- The dongle-protocol / projection stack from the author's earlier prototype lives in a **separate
+  repository**; that work only provided the idea.
+
+## Legal & safety
+Personal **right-to-repair** research on the author's **own** vehicle and head unit. It redistributes
+**no** LG software; reverse engineering here is for **interoperability** with the author's own device.
+
+It was developed and validated on the single unit in [`docs/HARDWARE.en.md`](docs/HARDWARE.en.md)
+**only**, and has **not** been tested on any other unit, trim, region or firmware version. No
+guarantee of behaviour or portability is made. Modifying, reflashing and running head-unit firmware
+is **not prohibited here — it is entirely the runner's own responsibility**; the author has not
+validated it beyond the target unit, and a mistake can **permanently brick the unit**. No warranty.

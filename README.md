@@ -1,52 +1,67 @@
-# veloster-CarPlay-aa
+# veloster-link
 
-Wireless **CarPlay / Android Auto** on the factory LG head unit of a **2014 Hyundai Veloster
-(KOR, base trim, non‑navigation)** — implemented as a **native head‑unit application**, driving a
-**CarlinKit CPC200‑CCPA** wireless dongle directly, with **no Raspberry Pi or external board**.
+*(English: [README.en.md](README.en.md))*
 
-The app takes over an unused factory *source slot* (the mobile‑TV / DMB source, unused on this car),
-draws a CarPlay/AA surface, and hands projection video/audio/touch to and from the dongle.
+**2014 현대 벨로스터(1.6 GDI 가솔린, PYL 트림, 오토, 내비게이션 장착)**의 순정 LG **내비게이션**
+헤드유닛에서 **무선 CarPlay / Android Auto**를 구현하는 프로젝트입니다. **라즈베리파이나 별도 보드
+없이** **CarlinKit CPC200-CCPA** 무선 동글을 직접 구동하는 **네이티브 헤드유닛 앱**으로 만듭니다.
 
-> ⚠️ **This project targets one specific piece of hardware.** It was reverse‑engineered against, and
-> only validated on, the exact unit described in [`docs/HARDWARE.md`](docs/HARDWARE.md). Firmware
-> layout, IPC behaviour, audio routing and decode support differ between head units, trims, regions
-> and firmware versions. **Nothing here is portable, and installing a modified firmware package can
-> permanently brick a unit.** See the safety note below.
+앱은 **사용하지 않는 순정 소스 슬롯**을 차지해 CarPlay/AA 화면을 그리고, 동글과 영상·오디오·터치를
+주고받습니다.
 
-## What's in this repo
+### 왜 DMB 슬롯인가
+순정 소스 가운데 **DMB(지상파 모바일 TV) 소스**를 차지 대상으로 골랐습니다. 저자가 DMB를 쓰지 않고,
+한국은 지상파 DMB 서비스가 머지않아 종료될 예정이라 사실상 **쓰지 않는 슬롯**이기 때문입니다. 다만
+어떤 슬롯이 '안 쓰는' 슬롯인지는 **지역·시장·트림마다 다릅니다** — DMB가 아직 쓰이는 지역이라면 DMB
+대신 그 시장에서 쓰지 않는 다른 소스(위성 라디오 등)를 골라야 하고, 그 유닛에서 직접 다시 확인해야
+합니다.
 
-| Path | What it is |
-|------|------------|
-| [`src/cpview/`](src/cpview) | The CarPlay/AA app: standby screen + factory source‑slot citizen (take / yield / retake with the launcher). |
-| [`src/cpvid/`](src/cpvid) | DirectShow probe that proves on‑unit H.264 decode/render and reports which decoder/renderer the unit uses. |
-| [`src/audiotest/`](src/audiotest) | Audio‑source finder: switches the active audio source and plays a test tone to find which source routes our PCM to the amp. |
-| [`src/usbprobe/`](src/usbprobe) | Read‑only probe of the unit's USB stack / DirectShow capabilities / running processes. |
-| [`docs/`](docs) | Hardware profile, the app↔launcher/audio/decoder architecture, the slot‑takeover method, and current status. |
-| `build.bat` | Builds every app with the eVC4 (MIPSII) command‑line toolchain. |
+> ⚠️ **이 프로젝트는 특정 유닛 한 대만을 대상으로 합니다** — [`docs/HARDWARE.md`](docs/HARDWARE.md)에
+> 적힌 바로 그 차량/헤드유닛에서만 개발·검증했습니다. 펌웨어 구조·IPC 동작·오디오 라우팅·디코딩 지원은
+> 유닛·트림·지역·펌웨어 버전마다 다르고, **그 외 어떤 유닛에서도 테스트하지 않았습니다.** 이식성을
+> 보장하지 않으며, 잘못된 펌웨어를 플래시하면 유닛이 영구적으로 벽돌이 될 수 있습니다. 아래 *법적
+> 고지 & 안전* 참고.
 
-### What is intentionally **not** here
-To keep this repository publishable and lawful, it contains **only original code and documentation**:
+## 구성
+| 경로 | 내용 |
+|------|------|
+| [`app/cpview/`](app/cpview) | **실사용 앱.** CarPlay/AA 대기 화면 + 순정 소스-슬롯 시민(차지/양보/재차지, USB 킬스위치로 안전). |
+| [`tools/cpvid/`](tools/cpvid) | 테스트 프로브: 온유닛 H.264 디코드/렌더 검증 + 사용 디코더/렌더러 보고. |
+| [`tools/audiotest/`](tools/audiotest) | 테스트 프로브: 오디오 소스 탐색기(활성 소스를 바꿔가며 톤 재생 → 우리 PCM이 앰프로 가는 소스 찾기). |
+| [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브: USB 스택 / DirectShow / 실행 프로세스 읽기 전용 덤프. |
+| [`firmware-tools/`](firmware-tools) | `upgrade.lgu` 언패킹/리패킹 도구 — 앱 설치 방법(상호운용을 위해 패키지 포맷·키 포함). |
+| [`docs/`](docs) | 하드웨어 정보, 아키텍처, 슬롯 확보 방법, 개발환경, 방법론, 현황. |
+| `build.bat` | eVC4(MIPSII) 툴체인으로 전체 빌드. |
 
-- **No LG firmware, firmware images (`*.lgu`), extracted binaries, or `NK.bin`.**
-- **No firmware‑packaging / encryption details and no engineering‑menu unlock codes.** The
-  slot‑takeover method is described conceptually in [`docs/SLOT-TAKEOVER.md`](docs/SLOT-TAKEOVER.md),
-  without anything needed to circumvent the unit's protections.
-- **No dongle‑protocol or projection stack from the author's earlier prototype** — that lineage lives
-  in a separate repository. This repo was written fresh for the native‑app approach; the earlier work
-  only provided the idea.
+실사용 코드(`app/`)와 테스트/진단 코드(`tools/`)는 의도적으로 분리했습니다.
 
-## Building
-Install the Microsoft **eMbedded Visual C++ 4.0 (SP2)** MIPSII command‑line toolchain, set `EVC4` to
-its root, and run `build.bat`. Output binaries land in each `src/*/out/`. CE 4.2 MIPSII user binaries
-run on the unit's CE 6.0 by backward compatibility.
+## 빌드 & 배포
+[`docs/BUILD.md`](docs/BUILD.md) 참고: eVC4 MIPSII 툴체인 설정 → `build.bat` → 프로브 `.exe`를 FAT
+USB에 복사해 유닛의 엔지니어링 파일 탐색기에서 실행. 실사용 앱은 펌웨어 리패킹(`firmware-tools/`)으로
+설치합니다.
 
-## Status
-Slot take/yield/retake, stable boot, on‑unit H.264 decode, and audio routing are validated; in‑slot
-video display and the live dongle transport are the remaining work. See
-[`docs/STATUS.md`](docs/STATUS.md).
+## 동작 원리 / 이어서 작업하기
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)(런처 계약, 오디오 라우팅, 디코딩, 입력)와
+[`docs/METHODOLOGY.md`](docs/METHODOLOGY.md)(어떻게 역설계했고 어떻게 확장하는지 — AI 도우미와 함께
+따라갈 수 있도록 작성). 현재 상태: [`docs/STATUS.md`](docs/STATUS.md).
 
-## Legal & safety
-This is personal **right‑to‑repair** research on the author's **own** vehicle and head unit. It
-redistributes **no** LG software. Reverse engineering here is for **interoperability** with the
-author's own device. Modifying and reflashing head‑unit firmware is done by the owner, at their own
-risk, on their own hardware — it can **brick the unit**. No warranty; use at your own risk.
+## 이 레포에 **담지 않는** 것
+저작권 문제를 피하려고 **원작 코드·문서·상호운용 도구만** 담고 **LG의 바이너리 자체는 절대 담지
+않습니다**:
+
+- **LG 펌웨어 이미지(`*.lgu`), 추출된 펌웨어 엔트리, `NK.bin`, `Abraham.exe`는 포함하지 않습니다.**
+  리패킹 도구는 이것들을 **본인 유닛**에서 직접 준비해 넣도록 되어 있습니다(경로는 환경변수로 지정 —
+  [`firmware-tools/README.md`](firmware-tools/README.md)).
+- `upgrade.lgu` **패키지 포맷과 키**, 리패킹 스크립트는 **포함합니다** — 같은 유닛 차주를 위한 상호운용
+  정보이며 LG 소프트웨어가 아닙니다.
+- 저자의 이전 프로토타입에 있던 동글 프로토콜/프로젝션 스택은 **별도 레포지토리**에 있으며, 그 작업은
+  아이디어만 제공했습니다.
+
+## 법적 고지 & 안전
+저자 **본인 소유** 차량·헤드유닛에 대한 **수리할 권리(right-to-repair)** 연구입니다. LG 소프트웨어를
+**재배포하지 않으며**, 여기서의 역설계는 본인 기기와의 **상호운용(interoperability)**을 위한 것입니다.
+
+이 프로젝트는 [`docs/HARDWARE.md`](docs/HARDWARE.md)에 적힌 **단 한 대의 유닛**에서만 개발·검증했고,
+**다른 유닛·트림·지역·펌웨어 버전에서는 테스트하지 않았습니다.** 동작이나 이식성을 보장하지 않습니다.
+헤드유닛 펌웨어 수정·재플래시·실행은 **금지하는 것이 아니라 — 전적으로 실행자 본인 책임**입니다. 저자는
+대상 유닛 외에서 이를 검증한 적이 없으며, 잘못되면 유닛이 **영구적으로 벽돌**이 될 수 있습니다. 무보증.

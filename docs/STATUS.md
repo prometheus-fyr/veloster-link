@@ -1,31 +1,33 @@
-# Status
+# 현황
 
-Validated on the unit in [HARDWARE.md](HARDWARE.md). "Proven" = observed working on the real unit.
+*(English: [STATUS.en.md](STATUS.en.md))*
 
-## Proven
-- **Slot takeover / screen.** The app boots inert, arms from USB, announces READY, and the launcher
-  folds it into the source ordering. Selecting the (former) DMB source shows our screen; **take,
-  yield (to other sources and the reverse camera) and retake all work**, across many cycles, with no
-  reboot and no reset. Screen is 800 × 480.
-- **Stable boot.** READY‑only announce is correct; the unit boots normally with the app inert, and the
-  USB kill‑switch makes slot experiments recoverable.
-- **On‑unit H.264 decode.** A DirectShow graph renders MP4/H.264 through the **Alchemy** HW
-  decoder + renderer (MPEG‑TS / MPEG‑1 containers are unsupported → feed raw H.264 instead).
-- **Audio routing.** Commanding the MICOM bridge to switch the active audio source to the SoC/
-  USB‑media path makes our waveOut PCM audible at the amplifier. The source must be re‑asserted on
-  every foreground entry (it does not auto‑select or persist).
-- **Input model.** Hard keys are global (handled by the system / active source), not delivered to the
-  foreground app; the app is driven by touch.
+[HARDWARE.md](HARDWARE.md)의 유닛에서 검증한 내용입니다. "검증됨"은 **그 실제 유닛에서 동작을 확인
+했다**는 뜻입니다. **다른 유닛·트림·지역·펌웨어에서는 테스트하지 않았으며**, 동작·이식성을 보장하지
+않습니다. 빌드·수정·플래시·실행은 실행자 본인 책임입니다.
 
-## In progress / open
-- **In‑slot video display.** Decode succeeds but a plain app's window stays black (the HW overlay
-  plane is shown only for the foreground slot). Next: render inside the foreground slot (cpview) to
-  confirm the plane appears.
-- **Dongle transport.** Driving the CarlinKit CPC200‑CCPA's bulk pipes from user space and carrying
-  the projection protocol over it — not yet wired up (hardware pending).
-- **End‑to‑end projection.** Push the dongle's H.264 into the Alchemy decoder, route PCM via the audio
-  source‑switch, send touch back to the phone.
+## 검증됨 (대상 유닛)
+- **슬롯 차지 / 화면.** 앱이 비활성으로 부팅하고 USB로 arm한 뒤 READY를 announce하면 런처가 소스
+  순서에 편입합니다. (옛) DMB 소스를 고르면 우리 화면이 뜨고, **차지·양보(다른 소스와 후방 카메라에)·
+  재차지가 모두 동작**합니다. 재부팅이나 리셋 없이 반복됩니다. 화면은 800 × 480.
+- **안정적 부팅.** READY만 보내는 announce가 맞습니다. 앱이 비활성인 상태로 유닛은 정상 부팅하고, USB
+  킬스위치 덕분에 슬롯 실험을 되돌릴 수 있습니다.
+- **온유닛 H.264 디코드.** DirectShow 그래프가 MP4/H.264를 **Alchemy** HW 디코더 + 렌더러로 렌더
+  합니다(MPEG-TS / MPEG-1 컨테이너는 미지원 → H.264 원본을 직접 공급).
+- **오디오 라우팅.** MICOM 브리지에 활성 오디오 소스를 SoC/USB-미디어 경로로 바꾸라고 명령하면 우리
+  waveOut PCM이 앰프에서 들립니다. 소스는 포그라운드로 들어올 때마다 다시 걸어야 합니다(자동 선택·유지
+  안 됨).
+- **입력 모델.** 하드키는 전역(시스템/활성 소스가 처리)이라 포그라운드 앱으로 오지 않고, 앱은 터치로
+  구동됩니다.
 
-## Known issues
-- The `cpvid` / `audiotest` probe windows don't exit on double‑tap (their window class is missing the
-  double‑click style); power‑cycle to exit. Cosmetic, fix pending.
+## 진행 중 / 미해결
+- **슬롯 내 비디오 표시.** 디코드는 성공하지만 평범한 앱의 창은 검게 남습니다(HW 오버레이 플레인이
+  포그라운드 슬롯에만 보임). 다음: 포그라운드 슬롯(cpview) 안에서 렌더해 플레인이 뜨는지 확인.
+- **동글 트랜스포트.** CarlinKit CPC200-CCPA의 bulk 파이프를 유저 공간에서 구동해 프로젝션 프로토콜을
+  그 위로 실어 나르기 — 아직 연결 전(하드웨어 대기).
+- **엔드투엔드 프로젝션.** 동글의 H.264를 Alchemy 디코더로 밀어 넣고, PCM을 오디오 소스 전환으로
+  라우팅하고, 터치를 폰으로 돌려보내기.
+
+## 알려진 한계
+- `cpvid` / `audiotest` 프로브 창은 더블탭으로 안 닫힙니다(윈도 클래스에 더블클릭 스타일이 빠짐).
+  전원을 껐다 켜서 종료하세요. 외형상 문제, 수정 예정.

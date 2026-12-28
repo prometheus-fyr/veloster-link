@@ -1,36 +1,38 @@
-# Target hardware
+# 대상 하드웨어
 
-Everything in this project was reverse‑engineered against, and only validated on, the unit below.
-**It is not intended for, and has not been tested on, any other hardware.**
+*(English: [HARDWARE.en.md](HARDWARE.en.md))*
 
-## Vehicle & head unit
-- **Vehicle:** 2014 Hyundai Veloster, Korean market, **base trim, non‑navigation**.
-- **Head unit:** LG **LND1010EKFS** (factory "standard" audio unit for this trim).
-- **Display:** 800 × 480, resistive touch.
+이 프로젝트의 모든 내용은 아래 유닛을 상대로 역설계했고, **오직 그 유닛에서만** 검증했습니다.
+**다른 하드웨어를 위한 것이 아니며, 다른 하드웨어에서는 테스트하지 않았습니다.**
 
-## Platform
-- **OS:** Windows CE 6.0, **MIPS32 little‑endian**. User apps are built for CE 4.2 (MIPSII) and run
-  by backward compatibility.
-- **SoC:** Alchemy **Au1300‑class** (Au13xx) with an on‑chip media engine (MAE family) and a MALI GPU
-  — i.e. **hardware‑assisted video decode** is present.
-- **Audio:** a single external amplifier fed by **one active audio source at a time**, selected by the
-  unit's MICOM bridge process (see [ARCHITECTURE](ARCHITECTURE.md)). Volume is handled in the MICOM /
-  amp, independent of which app is on screen.
-- **USB:** third‑party "USBware" (Jungo) host stack. A plain FAT USB stick mounts as `\MD`, which the
-  file explorer and apps read/write — this is the file in/out path used for logs and test assets.
+## 차량 & 헤드유닛
+- **차량:** 2014 현대 **벨로스터**, 한국 시장 — **1.6 GDI 가솔린, PYL 트림, 오토(A/T), 2014년식
+  (14MY)**, **내비게이션 장착**.
+- **헤드유닛:** 이 트림의 순정 LG **내비게이션** 헤드유닛.
+- **디스플레이:** 800 × 480, 감압식 터치.
 
-## On‑unit software landscape (observed)
-Top‑level processes / window classes seen running (names are the unit's own):
-`kronos` (app launcher / source arbiter / watchdog), `phoenix` (MICOM bridge, audio routing),
-`layer_control` (video‑plane compositor), plus the per‑source GUI apps (`gaia`, `jupiter`, the DMB
-source app, the phone app, settings, etc.).
+## 플랫폼
+- **OS:** Windows CE 6.0, **MIPS32 리틀엔디안**. 사용자 앱은 CE 4.2(MIPSII)로 빌드하며 하위 호환으로
+  구동됩니다.
+- **SoC:** Alchemy **Au1300급(Au13xx)** — 온칩 미디어 엔진(MAE 계열)과 MALI GPU 포함, 즉
+  **하드웨어 보조 비디오 디코드**가 존재합니다.
+- **오디오:** 외장 앰프 하나에 **한 번에 하나의 오디오 소스**만 물리며, 유닛의 MICOM 브리지 프로세스가
+  이를 선택합니다([ARCHITECTURE](ARCHITECTURE.md) 참고). 볼륨은 화면에 어떤 앱이 떠 있든 상관없이
+  MICOM/앰프에서 처리합니다.
+- **USB:** 서드파티 "USBware"(Jungo) 호스트 스택. 평범한 FAT USB가 `\MD`로 마운트되어 파일 탐색기와
+  앱이 읽고 씁니다 — 로그·테스트 자산의 파일 입출력 경로입니다.
 
-### Media stack
-A full DirectShow stack is present (`quartz`), and the SoC's decoder/renderer appear as
-**"Alchemy Video Decoder"** and **"Alchemy Video Renderer"** with an **"Alchemy MPEG‑4 Demux"** for
-MP4. On this unit:
-- **MP4 (H.264) renders** through the Alchemy HW decoder/renderer.
-- **MPEG‑TS and MPEG‑1 program streams do not** (no matching demux/parser is installed).
+## 온유닛 소프트웨어 지형(관측)
+실행 중으로 관측된 최상위 프로세스 / 윈도 클래스(이름은 유닛 자체의 것):
+`kronos`(앱 런처 / 소스 중재자 / 워치독), `phoenix`(MICOM 브리지, 오디오 라우팅),
+`layer_control`(비디오 플레인 컴포지터), 내비 앱(`LGENavi`), 그리고 소스별 GUI 앱
+(`gaia`, `jupiter`, DMB 소스 앱, 전화 앱, 설정 등).
 
-These specifics (process names, source indices, decoder names, message numbers) are properties of
-**this firmware** and should be re‑derived on any other unit.
+### 미디어 스택
+완전한 DirectShow 스택(`quartz`)이 있고, SoC의 디코더/렌더러가 **"Alchemy Video Decoder"**,
+**"Alchemy Video Renderer"**로, MP4용 **"Alchemy MPEG-4 Demux"**로 나타납니다. 이 유닛에서는:
+- **MP4(H.264)는** Alchemy HW 디코더/렌더러로 **렌더됩니다.**
+- **MPEG-TS, MPEG-1 프로그램 스트림은 안 됩니다**(맞는 demux/parser가 설치돼 있지 않음).
+
+이 구체값들(프로세스 이름, 소스 인덱스, 디코더 이름, 메시지 번호)은 **이 펌웨어**의 속성이므로 다른
+유닛에서는 처음부터 다시 확인해야 합니다. 빌드·수정·플래시·실행은 전적으로 실행자 본인 책임입니다.

@@ -18,3 +18,12 @@ firmware/
 *.user
 Thumbs.db
 .DS_Store
+
+# firmware inputs/outputs (never commit)
+firmware-extracted/
+Abraham.exe
+upgrade*.lgu
+
+# python
+__pycache__/
+*.pyc

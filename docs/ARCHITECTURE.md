@@ -1,53 +1,50 @@
-# Architecture: how the app lives on the unit
+# 아키텍처: 앱이 유닛 위에서 어떻게 사는가
 
-This describes, at the interoperability level, how a native app coexists with the unit's launcher,
-audio routing and video stack. It is the result of observing the unit's own behaviour; it contains
-no LG binaries and no internal firmware addresses.
+*(English: [ARCHITECTURE.en.md](ARCHITECTURE.en.md))*
 
-## 1. The launcher ("kronos") citizen contract
-The launcher starts each source application and arbitrates which one owns the screen.
+네이티브 앱이 유닛의 런처·오디오 라우팅·비디오 스택과 어떻게 공존하는지를 **상호운용 수준에서**
+설명합니다. 유닛 자체의 동작을 관측한 결과이며, LG 바이너리나 내부 펌웨어 주소는 담고 있지 않습니다.
 
-- **Keep‑alive:** no heartbeat. The launcher considers an app alive as long as its process is running
-  **and** it owns a top‑level window whose **window class equals the slot name**. Our app registers a
-  window of that class and keeps it (hidden when not foreground).
-- **Boot announce:** after launch, an app announces **READY** to the launcher (one IPC message). Only
-  then is it folded into the audio/GUI ordering; before that it receives nothing. Our app sends READY
-  **once** after it is armed, and never sends the one reserved acknowledgement message unsolicited
-  (that message is a factory‑reset acknowledgement — sending it out of turn resets the unit).
-- **Foreground control:** the launcher then drives visibility with **SHOW / HIDE / DISPLAY‑ON /
-  DISPLAY‑OFF** messages, and **reverse‑gear on/off** (the backup camera takes the screen). Our app
-  shows/hides its window and replies with the matching acknowledgements, and yields on HIDE /
-  DISPLAY‑OFF / reverse. A **sleep** request is answered with its confirm.
+## 1. 런처("kronos") 시민 계약
+런처는 각 소스 애플리케이션을 띄우고, 어느 것이 화면을 차지할지 중재합니다.
 
-All of this travels over a single windows‑message IPC channel the unit's apps already use; the app is
-a well‑behaved citizen of it rather than impersonating anything.
+- **킵얼라이브(keep-alive):** 하트비트는 없습니다. 런처는 **프로세스가 떠 있고** 동시에 **윈도 클래스가
+  슬롯 이름과 같은** 최상위 윈도를 가진 동안 앱이 살아 있다고 봅니다. 우리 앱은 그 클래스의 윈도를
+  등록하고 유지합니다(포그라운드가 아닐 때는 숨김).
+- **부팅 announce:** 실행 후 앱은 런처에 **READY**를 한 번(IPC 메시지 하나) 알립니다. 그래야 비로소
+  오디오/GUI 순서에 편입되고, 그 전에는 아무것도 받지 못합니다. 우리 앱은 arm된 뒤 READY를 **한 번만**
+  보내며, 예약된 확인 메시지 하나는 **먼저 보내지 않습니다**(그 메시지는 공장 리셋 확인용이라, 순서에
+  없이 보내면 유닛이 리셋됩니다).
+- **포그라운드 제어:** 이후 런처가 **SHOW / HIDE / DISPLAY-ON / DISPLAY-OFF**와 **후진기어 on/off**
+  (후방 카메라가 화면을 가져감)로 가시성을 지시합니다. 우리 앱은 그에 맞춰 윈도를 보이거나 숨기고,
+  대응하는 확인을 보내며, HIDE / DISPLAY-OFF / 후진에는 화면을 **양보**합니다. **sleep** 요청에는 그
+  확인으로 답합니다.
 
-## 2. Screen and audio are decoupled
-Which app owns the **screen** (decided by the launcher) is **independent** of which **audio source**
-the amplifier is playing (decided by the MICOM bridge, "phoenix"). Taking the screen does **not**
-route our audio.
+이 모든 것은 유닛의 앱들이 이미 쓰는 단일 윈도 메시지 IPC 채널을 타고 흐릅니다. 앱은 무언가를 사칭하는
+것이 아니라, 그 채널의 **예의 바른 시민**으로 동작합니다.
 
-- Our app writes PCM to the SoC's **waveOut** device.
-- To make that audible we ask phoenix to set the **active audio source** to the SoC/USB‑media path
-  (a "release‑sound" source‑switch message carrying `{source, type}`).
-- The source **does not auto‑select and does not persist**: it must be re‑asserted **every time** the
-  app comes to the foreground, and periodically while foreground. On this unit the tone was audible at
-  a few source indices; the USB‑media index is the one we use.
+## 2. 화면과 오디오는 분리돼 있다
+어느 앱이 **화면**을 차지하는지(런처가 결정)와, 앰프가 어느 **오디오 소스**를 울리는지(MICOM 브리지
+"phoenix"가 결정)는 **서로 독립**입니다. 화면을 차지한다고 우리 오디오가 라우팅되지는 않습니다.
 
-## 3. Video
-- Decode/render uses the unit's DirectShow graph with the **Alchemy** HW decoder + renderer.
-- The dongle delivers a raw **H.264 elementary stream**; it is pushed straight into the Alchemy video
-  decoder via a custom source filter (not through a container demux — the unit has no TS/MPEG‑1
-  parser, only MP4).
-- The decoder draws to a **hardware overlay plane** that the compositor (`layer_control`) shows for
-  the **foreground source slot**. A plain app launched from the file explorer does not get the plane
-  (its window stays black even when decode succeeds); rendering inside the foreground slot is expected
-  to get it.
+- 우리 앱은 SoC의 **waveOut** 디바이스로 PCM을 씁니다.
+- 그게 들리게 하려면 phoenix에 **활성 오디오 소스**를 SoC/USB-미디어 경로로 바꿔 달라고 요청합니다
+  (`{source, type}`를 담은 "release-sound" 소스 전환 메시지).
+- 이 소스는 **자동 선택도, 유지도 되지 않습니다** — 앱이 포그라운드로 올 **때마다** 다시 걸어야 하고,
+  포그라운드인 동안 주기적으로도 다시 걸어야 합니다. 이 유닛에서는 몇몇 소스 인덱스에서 톤이 들렸고,
+  그중 USB-미디어 인덱스를 씁니다.
 
-## 4. Input model
-Hard keys — **volume, track previous/next, phone, voice, source/MODE** — are handled **centrally** by
-the launcher / MICOM and routed to the active **source / media controller**, **not** to the foreground
-GUI app. (Track keys, for instance, control the active media source regardless of what is on screen.)
-The foreground app receives **touch**. Projection control therefore runs over touch (and the dongle's
-own channel); remapping a specific hard key to the projection would require patching the launcher's
-key routing, which this project does not do.
+## 3. 비디오
+- 디코드/렌더는 유닛의 DirectShow 그래프와 **Alchemy** HW 디코더 + 렌더러를 씁니다.
+- 동글은 **H.264 엘리멘터리 스트림** 원본을 넘기며, 이를 컨테이너 demux 없이 커스텀 소스 필터로 Alchemy
+  비디오 디코더에 바로 밀어 넣습니다(이 유닛엔 TS/MPEG-1 파서가 없고 MP4만 있음).
+- 디코더는 **하드웨어 오버레이 플레인**에 그리고, 컴포지터(`layer_control`)는 그 플레인을
+  **포그라운드 소스 슬롯**에 대해 보여 줍니다. 파일 탐색기에서 띄운 평범한 앱은 이 플레인을 받지
+  못합니다(디코드가 성공해도 창은 검게 남음). 포그라운드 슬롯 안에서 렌더하면 받을 것으로 봅니다.
+
+## 4. 입력 모델
+하드키 — **볼륨, 트랙 이전/다음, 전화, 음성, 소스/MODE** — 는 런처/MICOM이 **중앙에서** 처리해 활성
+**소스 / 미디어 컨트롤러**로 보내며, **포그라운드 GUI 앱으로는 가지 않습니다**(예컨대 트랙키는 화면에
+무엇이 떠 있든 활성 미디어 소스를 제어). 포그라운드 앱은 **터치**를 받습니다. 그래서 프로젝션 제어는
+터치(와 동글 자체 채널)로 돌아갑니다. 특정 하드키를 프로젝션으로 리맵하려면 런처의 키 라우팅을 패치해야
+하는데, 이 프로젝트는 그렇게 하지 않습니다.
