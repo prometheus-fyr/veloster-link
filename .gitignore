@@ -1,0 +1,20 @@
+# build outputs
+out/
+*.obj
+*.exe
+*.pdb
+*.ilk
+
+# firmware artifacts must never enter this repo
+*.lgu
+*.bin
+*.nb0
+*.map
+extracted/
+firmware/
+
+# editor / OS
+.vs/
+*.user
+Thumbs.db
+.DS_Store
