@@ -3,18 +3,23 @@
 [HARDWARE.md](HARDWARE.md)의 유닛에서 검증. "검증"=실제 유닛에서 확인.
 
 ## 유닛에서 검증됨
-- **슬롯 확보 / 화면.** cpview가 inert로 부팅→자동 arm→READY 알림, 런처가 소스 순서에 편입. (옛)DMB 소스 선택 시 우리 화면이 뜨고 **차지 / 양보(다른 소스·후진 카메라) / 재차지 모두 동작**, 재부팅·리셋 없음. 800x480.
-- **안정 부팅.** READY-only 알림이 정답. USB 킬스위치(`\MD\cpview_off.txt`)로 복구 가능.
-- **온유닛 H.264 디코드.** DShow 그래프가 MP4/H.264를 **Alchemy** HW 디코더+렌더러로 렌더(MPEG-TS/MPEG-1 컨테이너는 미지원 → 생 H.264 투입).
-- **오디오 라우팅.** phoenix에 활성 소스를 SoC/USB-미디어 경로로 바꾸라 명령하면 우리 waveOut PCM이 앰프로 나옴(소스 3/8/10에서 들림, 3 사용). 포그라운드 재진입마다 재확보 필요.
-- **입력 모델.** 하드키(볼륨·트랙·전화·음성·MODE)는 시스템이 중앙 처리하고 포그라운드 앱에 키 메시지로 안 옴 — 런처의 **ISV 후크**(phoenix REMOCON)를 통해서만 포그라운드 앱에 오고, 그걸로 가로챌 수도 있음. 앱은 터치를 받음.
+- **슬롯 확보 / 화면** — 차지 / 양보(다른 소스 + 후진 카메라) / 재차지, 800x480, 재부팅·리셋 없음. 안정 부팅, USB 킬스위치(`\MD\cpview_off.txt`).
+- **#2 H.264 디코드 경로 (GREEN)** — DShow 푸시소스가 `IGraphBuilder::Render`로 **Alchemy Video Decoder + Renderer**에 연결됨(ReceiveConnection/Render hr=0), `cpushtest`로 동글 없이 확인. 미디어타입 수정 불필요.
+- **오디오 라우팅** — phoenix를 SoC/USB-미디어 경로(소스 3)로 전환하면 우리 waveOut이 앰프로 나옴. 포그라운드 재진입마다 재확보 필요.
+- **키맵(ISV 후크로 캡처):** 핸들 트랙 이전/다음 = **301 / 302**(리모컨 0x6e, 차단 가능); 음성 = **307**; 전화 = **309**, 통화종료 = **308**; MODE = **303**(소스 전환); 패널(화면 아래) 트랙 = **805a 알림 코드 0x14 / 0x13**(차단 불가). 볼륨(핸들+노브)은 MICOM 처리, 우리한테 안 옴.
 
-## 통합 빌드 (컴파일·링크 통과, 온유닛 검증 대기)
-`cpview`가 동글 경로 전체를 한 앱으로 링크:
-- `app/cplink/` — `cpusb`(UWD 유저모드 USB), `cplink`(CarlinKit 프로토콜, CarPlay+AA), `cppush`(DShow 푸시소스 → `IGraphBuilder::Render`로 Alchemy 디코더 연결), `cpaudio`(waveOut), `cplog`(USB 있을 때 로그, 없으면 영구 `\Storage Card`에 쌓고 다음 부팅 때 USB로 옮김).
-- 링크 스레드는 자동 기동, CarlinKit 동글 꽂으면 연결(USB 파일 불필요).
-- 하드키: `tools/cphook`가 kronos ISV 후크 `MatMessage.dll` 빌드, `tools/isvdeploy`가 원탭 설치. `tools/cpushtest`는 동글 없이 디코더 미디어타입 확인.
+## 빌드됨 (컴파일·링크 통과, 온유닛 검증 대기)
+한 앱 `cpview`에 전체 경로 링크: `app/cplink/`(cpusb UWD 전송, cplink CarlinKit 프로토콜 CP+AA, cppush DShow 푸시소스, cpaudio waveOut, cplog). 동글 링크는 자동 기동, CarlinKit 꽂으면 연결. `tools/cphook`=`MatMessage.dll` kronos ISV 후크, `tools/isvdeploy` 원탭 설치, `tools/cpushtest` 동글 없이 디코더 확인.
 
-## 미해결 / 대기
-- **동글 종단 테스트**(동글 필요). 첫 연결 때 확인할 2가지, 각각 한 곳에 격리: (1) cpusb 요청블록 오프셋(`cpusb.c`); (2) 디코더 H.264 미디어타입(`cppush.c fillMediaType`, 대부분 Render가 자동 협상). `cplink_log.txt`로 어느 쪽인지 바로 특정됨.
-- **하드키 → CarPlay 배선.** 키코드 맵을 먼저 캡처(ISV 후크 로그)한 뒤 cpview에 `WM_APP+0x20` 핸들러+매핑 추가해 재플래시. cplink.h의 미디어/통화 키코드는 VERIFY 표시 placeholder.
+### 키 가로채기 정책 (구현됨)
+투사 **세션** 활성(cpview가 named event `cp_vlink` 신호)일 때만, 앱 포그라운드와 무관하게:
+- **전화 / 음성 키** → 항상 CarPlay/AA로 전달 + swallow(LG 차단).
+- **핸들 트랙 키** → 전달+swallow. **단 차량 BT 재생 중이면**(hyperion 0x50~0x53) 통과시켜 BT가 트랙 제어 유지.
+- **패널 트랙**(0x14/0x13) → 네이티브로 둠(알림 경로라 차단 불가 — 설계상).
+- **MODE** → 가로채지 않음(소스 전환 유지).
+
+## 남은 것 — 플래시만 (동글 불필요)
+최종 빌드(다음 버전 **5.2.19**) 플래시 후 확인: 1) 안정 부팅 / 자동 기동 / 킬스위치; 2) 신 빌드에서 슬롯 차지/양보/재차지; 3) 후진 복귀 수정(후진 전에 떠 있었을 때만 복귀); 4) 백그라운드 오디오(DMB 선택 시 소리, 네비/설정 가도 유지, 라디오/USB엔 양보); 5) 로그 오프로드(`\Storage Card` 로그 → 다음 USB 부팅 때 `\MD\saved_*.txt`).
+
+## 남은 것 — 동글 (CarlinKit, 미도착)
+6) #1 UWD 전송(cpusb GET_VERSION ok → OPEN/BULK rc = 요청블록 오프셋, `cplink_log`); 7) 세션 종단(연결→`cp_vlink` set, 실제 H.264 화면 표시, waveOut 오디오, 터치 투사); 8) **swallow 실검증** — 세션 활성 상태에서 음성/전화/핸들트랙에 LG가 안 끼어드는지(★미검증); 9) 키코드 VERIFY(309→전화/308→종료/301·302→트랙/307→Siri 실제 동작); 10) BT 양보(BT 재생 중 핸들 트랙이 CarPlay 아닌 BT로).

@@ -3,33 +3,41 @@
 Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed on the real unit.
 
 ## Proven on-unit
-- **Slot takeover / screen.** cpview boots inert, auto-arms, announces READY; the launcher folds it
-  into the source order. Selecting the (former) DMB source shows our screen; **take / yield (to other
-  sources and the reverse camera) / retake all work**, no reboot, no reset. Screen 800x480.
-- **Stable boot.** READY-only announce is correct; USB kill-switch (`\MD\cpview_off.txt`) makes it
-  recoverable.
-- **On-unit H.264 decode.** A DShow graph renders MP4/H.264 through the **Alchemy** HW decoder +
-  renderer (MPEG-TS / MPEG-1 containers are unsupported → feed raw H.264).
-- **Audio routing.** Commanding phoenix to switch the active source to the SoC/USB-media path makes
-  our waveOut PCM audible (found audible at sources 3/8/10; source 3 used). Must be re-asserted on
-  every foreground entry.
-- **Input model.** Hard keys (volume, track, phone, voice, MODE) are handled centrally and are NOT
-  delivered to the foreground app as key messages — they reach a foreground app only via the
-  launcher's **ISV hook** (phoenix REMOCON), which also lets us take them. The app takes touch.
+- **Slot takeover / screen** — take / yield (other sources + reverse camera) / retake, 800x480, no reboot/reset. Stable boot; USB kill-switch (`\MD\cpview_off.txt`).
+- **#2 H.264 decode path (GREEN)** — a DShow push source connects to the **Alchemy Video Decoder +
+  Renderer** via `IGraphBuilder::Render` (ReceiveConnection/Render hr=0), confirmed dongle-free with
+  `cpushtest`. Media type needs no change.
+- **Audio routing** — phoenix source-switch to the SoC/USB-media path (source 3) makes our waveOut
+  audible; must be re-asserted each foreground entry.
+- **Key map (captured via the ISV hook):** SWC track prev/next = **301 / 302** (remocon 0x6e,
+  blockable); voice = **307**; call = **309**, call-end = **308**; MODE = **303** (source switch);
+  panel (below-screen) track = **805a notification codes 0x14 / 0x13** (NOT blockable). Volume (SWC +
+  knob) is MICOM-handled and never reaches us.
 
-## Integrated build (compiles + links; on-unit validation pending)
-`cpview` now links the whole dongle path, all in one app:
-- `app/cplink/` — `cpusb` (UWD user-mode USB), `cplink` (CarlinKit protocol, CarPlay+AA),
-  `cppush` (DShow push source → Alchemy decoder via `IGraphBuilder::Render`), `cpaudio` (waveOut),
-  `cplog` (USB-gated log, falls back to persistent `\Storage Card`, offloaded to USB on next boot).
-- The link thread auto-starts and connects when a CarlinKit dongle is plugged (no USB file).
-- Hard keys: `tools/cphook` builds `MatMessage.dll`, the kronos ISV hook; `tools/isvdeploy` installs
-  it one-tap. `tools/cpushtest` checks the decoder media type with no dongle.
+## Built (compiles+links; on-unit validation pending)
+One app, `cpview`, links the whole path: `app/cplink/` (cpusb UWD transport, cplink CarlinKit
+protocol CP+AA, cppush DShow push source, cpaudio waveOut, cplog). Dongle link auto-starts and
+connects when a CarlinKit is plugged. `tools/cphook` = `MatMessage.dll` kronos ISV hook; `tools/
+isvdeploy` one-tap install; `tools/cpushtest` dongle-free decoder check.
 
-## Open / pending
-- **Dongle end-to-end** (needs the dongle). Two first-contact unknowns, each isolated to one spot:
-  (1) cpusb request-block offsets (`cpusb.c`); (2) decoder H.264 media type (`cppush.c
-  fillMediaType`, mostly auto-negotiated by Render). The log (`cplink_log.txt`) pinpoints either.
-- **Hard-key → CarPlay wiring.** The keycode map must be captured first (ISV hook log); then the
-  `WM_APP+0x20` handler + mapping is added to cpview and reflashed. Media/call key codes in cplink.h
-  are placeholders marked VERIFY.
+### Key-interception policy (implemented)
+Gated on a live projection **session** (cpview signals the named event `cp_vlink`), independent of
+whether cpview is on screen:
+- **phone / voice keys** → always forwarded to CarPlay/AA and swallowed (LG blocked).
+- **SWC track keys** → forwarded + swallowed, **unless the car Bluetooth is actively playing**
+  (hyperion 0x50-0x53), in which case they pass through so BT keeps its track control.
+- **panel track** (0x14/0x13) → left native (notification path, not blockable — by design).
+- **MODE** → not intercepted (stays the source switch).
+
+## Remaining — flash-only (no dongle)
+Flash the final build (next version **5.2.19**), then verify: 1) stable boot / auto-arm / kill-switch;
+2) slot take/yield/retake on the new build; 3) reverse-gear restore fix (only re-show if it was
+foreground before reverse); 4) background audio (sound on DMB-select, persists across nav/settings,
+yields to radio/USB); 5) log offload (`\Storage Card` logs → `\MD\saved_*.txt` on next USB boot).
+
+## Remaining — dongle (CarlinKit, not yet arrived)
+6) #1 UWD transport (cpusb GET_VERSION ok → OPEN/BULK rc = request-block offsets, in `cplink_log`);
+7) session end-to-end (plug → `cp_vlink` set, real H.264 on screen, waveOut audio, touch projection);
+8) **swallow verification** — with a live session, LG does NOT also act on voice/call/SWC-track (★not
+yet verified); 9) key-code VERIFY (309→call / 308→end / 301,302→track / 307→Siri actually act in
+CarPlay); 10) BT-defer (SWC track goes to BT, not CarPlay, while BT is playing).
