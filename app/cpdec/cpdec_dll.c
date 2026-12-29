@@ -1,0 +1,93 @@
+/* cpdec_dll.c - exports of cpdec.dll. Built by clang (build.sh), not by eVC4.
+ * Freestanding: the only imports are what the decoder itself needs. */
+#include "h264sw.h"
+#include "yuv565.h"
+#include "picsum.h"
+
+#define CPDEC_ABI 2             /* keep in step with cpdec.h */
+
+typedef struct {                /* in front of the decoder's memory */
+    H264 *d;
+    const void *dst; int stride, w, h;      /* the bitmap "seen" describes */
+    int  all;                               /* an IDR came: its numbers may have started over */
+    unsigned seen[1];                       /* 3 numbers per 16x16 block, as last drawn into dst */
+} Dec;
+
+static unsigned head(int w, int h)
+{
+    return (sizeof(Dec) + 12u * (unsigned)((w + 15) >> 4) * (unsigned)((h + 15) >> 4) + 31) & ~31u;
+}
+
+int DllEntry(void *inst, unsigned why, void *res) { (void)inst; (void)why; (void)res; return 1; }
+
+int cpdec_abi(void) { return CPDEC_ABI; }
+unsigned cpdec_need(int w, int h) { return head(w, h) + h264_need(w, h); }
+
+void *cpdec_open(void *mem, int w, int h) {
+    Dec *c = (Dec *)mem;
+    if (!mem || ((unsigned long)mem & 31)) return 0;
+    c->d = h264_open((char *)mem + head(w, h), w, h);
+    if (!c->d) return 0;
+    c->dst = 0; c->stride = 0; c->w = w; c->h = h; c->all = 1;
+    h264_single(c->d); y2r_init();
+    return c;
+}
+
+int cpdec_decode(void *v, const unsigned char *p, int n) {
+    Dec *c = (Dec *)v; int i, s = -1, pics = 0, errs = 0;
+    for (i = 0; i <= n; i++) {
+        if (i < n && !(i + 3 <= n && !p[i] && !p[i + 1] && p[i + 2] == 1)) continue;
+        if (s >= 0) {
+            int e = i, r;
+            while (e > s && !p[e - 1]) e--;             /* zero bytes in front of the next start code */
+            if (e > s) {
+                if ((p[s] & 31) == 5 || (p[s] & 31) == 7) c->all = 1;
+                r = h264_nal(c->d, p + s, e - s);
+                if (r < 0) errs++; else pics += r;
+            }
+        }
+        if (i == n) break;
+        s = i + 3; i += 2;
+    }
+    return pics ? pics : -errs;
+}
+
+int cpdec_size(void *v) {
+    const H264Pic *p = h264_pic(((Dec *)v)->d);
+    return p ? p->w << 16 | p->h : 0;
+}
+
+/* Colour conversion costs more than decoding on this unit, so only blocks whose pixels differ from what is already in
+ * dst are converted. dst must not be drawn on by anyone else. box: x0, y0, x1, y1 around them. */
+int cpdec_update(void *v, void *dst, int stride, int *box) {
+    Dec *c = (Dec *)v; const H264Pic *p = h264_pic(c->d); const unsigned *id = h264_ids(c->d);
+    unsigned *s = c->seen; int x, y, bw, bh, n = 0, all;
+    box[0] = box[1] = box[2] = box[3] = 0;
+    if (!p || p->w > c->w || p->h > c->h) return -1;
+    bw = (p->w + 15) >> 4; bh = (p->h + 15) >> 4;
+    all = c->all || c->dst != dst || c->stride != stride;
+    c->all = 0; c->dst = dst; c->stride = stride;
+    box[0] = bw; box[1] = bh;
+    for (y = 0; y < bh; y++)
+        for (x = 0; x < bw; x++, id += 4, s += 3) {
+            if (!all && s[0] == id[0] && s[1] == id[1] && s[2] == id[2]) continue;
+            s[0] = id[0]; s[1] = id[1]; s[2] = id[2];
+            y2r_block(p, x, y, dst, stride); n++;
+            if (x < box[0]) box[0] = x;
+            if (y < box[1]) box[1] = y;
+            if (x >= box[2]) box[2] = x + 1;
+            box[3] = y + 1;
+        }
+    if (!n) box[0] = box[1] = 0;
+    box[0] <<= 4; box[1] <<= 4; box[2] <<= 4; box[3] <<= 4;
+    if (box[2] > p->w) box[2] = p->w;
+    if (box[3] > p->h) box[3] = p->h;
+    return n;
+}
+
+unsigned cpdec_sum(void *v, unsigned seed) {
+    const H264Pic *p = h264_pic(((Dec *)v)->d);
+    return p ? picsum(seed, p) : seed;
+}
+
+int cpdec_mended(void *v) { return (int)h264_mended(((Dec *)v)->d); }

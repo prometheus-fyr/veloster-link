@@ -7,10 +7,9 @@
  * (no hard-coded decoder). cppush_frame() delivers access units to the connected decoder input pin
  * via its IMemInputPin / IMemAllocator.
  *
- * NOTE: this is real code. Together with cpusb's request-block offsets it is the part that first-
- * contact with the dongle/unit confirms - the H.264 media type offered here (plain MEDIASUBTYPE_H264
- * + VIDEOINFOHEADER) is what the Alchemy decoder is expected to accept; if it wants a variant, only
- * fillMediaType() changes.
+ * CONFIRMED on the unit: the graph connects (the decoder accepts the media type offered here).
+ * CONFIRMED on the unit as well: it does NOT decode High profile with the 8x8 transform, which is what a
+ * CarPlay dongle sends. So this path is off by default (see cpvideo.h) and kept for plainer streams only.
  */
 #define COBJMACROS
 #include <windows.h>
@@ -58,7 +57,6 @@ static IGraphBuilder *g_graph;
 static IMediaControl *g_mc;
 static IVideoWindow  *g_vw;
 static int g_w = 800, g_h = 480;
-static LONGLONG g_pts;
 
 static void fillMediaType(AM_MEDIA_TYPE *mt)
 {
@@ -234,53 +232,74 @@ static void logFilters(void)
     IEnumFilters_Release(e);
 }
 
+static long g_frames; static HRESULT g_lastHr;
+
 int cppush_start(HWND parent, int width, int height)
 {
     HRESULT hr;
     if (g_graph) return 0;
-    g_w = width > 0 ? width : 800; g_h = height > 0 ? height : 480; g_pts = 0;
+    g_w = width > 0 ? width : 800; g_h = height > 0 ? height : 480;
+    g_frames = 0; g_lastHr = S_OK;
     memset(&g_f, 0, sizeof(g_f)); g_f.v = &g_fV; g_f.ref = 1; g_f.state = State_Stopped;
     memset(&g_p, 0, sizeof(g_p)); g_p.v = &g_pinV; g_p.ref = 1;
 
     hr = CoCreateInstance(&CLSID_FilterGraph_, NULL, CLSCTX_INPROC_SERVER, &IID_IGraphBuilder_, (void **)&g_graph);
     cplog("cppush: CoCreate(FilterGraph) hr=0x%08X", (unsigned)hr);
-    if (FAILED(hr) || !g_graph) return -1;
+    if (FAILED(hr) || !g_graph) { g_graph = NULL; return -1; }
     IGraphBuilder_AddFilter(g_graph, (IBaseFilter *)&g_f, L"cppush");
     hr = IGraphBuilder_Render(g_graph, (IPin *)&g_p);            /* quartz inserts decoder + renderer */
     cplog("cppush: Render(pin) hr=0x%08X (0=decoder+renderer connected)", (unsigned)hr);
     logFilters();
-    if (FAILED(hr)) { cplog("cppush: Render FAILED -> no decoder accepted H264; adjust fillMediaType()"); cppush_stop(); return -2; }
+    if (FAILED(hr)) { cplog("cppush: no decoder accepted H264 this way"); cppush_stop(); return -2; }
     if (SUCCEEDED(IGraphBuilder_QueryInterface(g_graph, &IID_IVideoWindow_, (void **)&g_vw)) && g_vw) {
         IVideoWindow_put_Owner(g_vw, (OAHWND)parent);
+        IVideoWindow_put_MessageDrain(g_vw, (OAHWND)parent);         /* touches on the picture reach our window */
         IVideoWindow_put_WindowStyle(g_vw, WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN);
         IVideoWindow_SetWindowPosition(g_vw, 0, 0, g_w, g_h);
         IVideoWindow_put_Visible(g_vw, -1);
     }
-    if (SUCCEEDED(IGraphBuilder_QueryInterface(g_graph, &IID_IMediaControl_, (void **)&g_mc)) && g_mc)
-        IMediaControl_Run(g_mc);
+    hr = IGraphBuilder_QueryInterface(g_graph, &IID_IMediaControl_, (void **)&g_mc);
+    if (SUCCEEDED(hr) && g_mc) hr = IMediaControl_Run(g_mc);
+    cplog("cppush: Run hr=0x%08X", (unsigned)hr);
+    if (FAILED(hr)) { cppush_stop(); return -3; }
     return 0;
 }
 
-void cppush_frame(const unsigned char *h264, int len)
+int cppush_frame(const unsigned char *h264, int len, int isKey)
 {
-    IMediaSample *s = NULL; BYTE *dst = NULL; int cap;
-    if (!g_p.connected || !g_p.mem || !g_p.alloc || len <= 0) return;
-    if (FAILED(IMemAllocator_GetBuffer(g_p.alloc, &s, NULL, NULL, 0)) || !s) return;
-    cap = IMediaSample_GetSize(s);
-    if (len > cap) len = cap;
-    if (SUCCEEDED(IMediaSample_GetPointer(s, &dst)) && dst) {
+    IMediaSample *s = NULL; BYTE *dst = NULL; HRESULT hr;
+    if (!g_p.connected || !g_p.mem || !g_p.alloc || len <= 0) return -1;
+    hr = IMemAllocator_GetBuffer(g_p.alloc, &s, NULL, NULL, 0);
+    if (FAILED(hr) || !s) { g_lastHr = hr; return -1; }
+    g_frames++;
+    if (len > IMediaSample_GetSize(s)) {        /* half a picture would only do damage */
+        cplog("cppush: picture of %d bytes does not fit in %ld", len, IMediaSample_GetSize(s));
+        IMediaSample_Release(s);
+        return -2;
+    }
+    hr = IMediaSample_GetPointer(s, &dst);
+    if (SUCCEEDED(hr) && dst) {
         memcpy(dst, h264, len);
         IMediaSample_SetActualDataLength(s, len);
-        IMediaSample_SetSyncPoint(s, TRUE);
-        IMemInputPin_Receive(g_p.mem, s);
+        IMediaSample_SetSyncPoint(s, isKey ? TRUE : FALSE);
+        IMediaSample_SetTime(s, NULL, NULL);    /* no time stamp = show at once; samples are reused */
+        hr = IMemInputPin_Receive(g_p.mem, s);
     }
     IMediaSample_Release(s);
+    if (hr != S_OK) {                           /* S_FALSE = the decoder wants no more */
+        if (hr != g_lastHr) cplog("cppush: decoder answered 0x%08X to picture %ld", (unsigned)hr, g_frames);
+        g_lastHr = hr;
+        return -3;
+    }
+    return 0;
 }
+
+void cppush_show(int on) { if (g_vw) IVideoWindow_put_Visible(g_vw, on ? -1 : 0); }
 
 void cppush_stop(void)
 {
     if (g_mc) { IMediaControl_Stop(g_mc); IMediaControl_Release(g_mc); g_mc = NULL; }
-    if (g_vw) { IVideoWindow_put_Visible(g_vw, 0); IVideoWindow_put_Owner(g_vw, (OAHWND)NULL); IVideoWindow_Release(g_vw); g_vw = NULL; }
+    if (g_vw) { IVideoWindow_put_Visible(g_vw, 0); IVideoWindow_put_MessageDrain(g_vw, (OAHWND)NULL); IVideoWindow_put_Owner(g_vw, (OAHWND)NULL); IVideoWindow_Release(g_vw); g_vw = NULL; }
+    if (g_graph) { IGraphBuilder_Release(g_graph); g_graph = NULL; }     /* takes the filters out and disconnects them */
     if (g_p.connected) pin_Disconnect((IPin *)&g_p);
-    if (g_graph) { IGraphBuilder_Release(g_graph); g_graph = NULL; }
 }

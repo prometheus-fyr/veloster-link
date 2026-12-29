@@ -37,11 +37,11 @@ route our audio.
   a few source indices; the USB‑media index is the one we use.
 
 ## 3. Video
-- Decode/render uses the unit's DirectShow graph with the **Alchemy** HW decoder + renderer.
-- The dongle delivers a raw **H.264 elementary stream**; it is pushed straight into the Alchemy video
-  decoder via a custom source filter (not through a container demux — the unit has no TS/MPEG‑1
-  parser, only MP4).
-- The decoder draws to a **hardware overlay plane** that the compositor (`layer_control`) shows for
+- The unit's DirectShow graph with the **Alchemy** HW decoder + renderer serves stock playback (MP4), but it does not
+  decode High profile with the 8×8 transform, which is what a CarPlay dongle sends. Projection video therefore goes
+  through a software decoder (`cpdec.dll`) and is drawn in an ordinary window; see [CPLINK](CPLINK.en.md).
+- The dongle delivers a raw **H.264 elementary stream**. The unit has no TS/MPEG‑1 parser, only MP4.
+- (On the hardware path) the decoder draws to a **hardware overlay plane** that the compositor (`layer_control`) shows for
   the **foreground source slot**. A plain app launched from the file explorer does not get the plane
   (its window stays black even when decode succeeds); rendering inside the foreground slot is expected
   to get it.

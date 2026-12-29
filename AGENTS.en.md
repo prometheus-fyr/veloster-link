@@ -18,13 +18,15 @@ before proposing changes.
   and the English edition lives alongside it as `*.en.md`. New docs follow the same pattern.
 
 ## Layout
-- `app/cpview/` — production app (the slot citizen). `tools/` — standalone test probes.
+- `app/cpview/` — production app (the slot citizen). `app/cplink/` — dongle link. `app/cpusbd/` — kernel driver for the dongle. `app/cpdec/` — software
+  decoder DLL. `tools/` — standalone test probes. `third_party/` — outside code under its own licence (wrap it, do not edit it).
 - `firmware-tools/` — `upgrade.lgu` unpack/repack tooling. `docs/` — documentation. `build.bat` — build.
 
 ## Cardinal rules
-- **Safety:** every on-unit change must stay **fail-safe** — inert by default, armed only via a USB
-  file, with a USB **kill-switch**, and a stock **recovery image** kept ready. Never flash a build that
-  announces to the launcher on boot without the USB arm/kill check. Reflashing can **brick** the unit;
+- **Safety:** every on-unit change must stay **fail-safe** — one USB
+  **kill-switch** (`cpview_off.txt`), checked before anything else, and a stock **recovery image** kept ready.
+  There are no arm files (the dongle occupies the only USB port). Never flash a build that announces to the
+  launcher or loads the USB driver before that check. Reflashing can **brick** the unit;
   prefer a **USB probe** over a firmware change whenever a question can be answered that way.
 - **Copyright / privacy:** commit original code, documentation, and interoperability tooling — but
   **never LG's own binaries**: no firmware image (`*.lgu`), extracted firmware entries, `NK.bin`, or

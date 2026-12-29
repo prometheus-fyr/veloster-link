@@ -28,6 +28,12 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | Path | What it is |
 |------|------------|
 | [`app/cpview/`](app/cpview) | **Production app.** The CarPlay/AA standby screen + factory source-slot citizen (take / yield / retake, fail-safe with a USB kill-switch). |
+| [`app/cplink/`](app/cplink) | Dongle link: CarlinKit protocol, video queue, waveOut audio. Linked into cpview. |
+| [`app/cpdec/`](app/cpdec) | Software H.264 decoder DLL (`cpdec.dll`). The decoder itself comes from `third_party/`. |
+| [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). On the unit only loading is verified, not yet a real dongle. |
+| [`third_party/`](third_party) | Code taken from other projects, under its original licence. |
+| [`tools/cpdectest/`](tools/cpdectest) | Test probe: is the software decoder right and fast enough on the unit? No dongle needed. |
+| [`tools/cpusbtest/`](tools/cpusbtest) | Test probe: tries the dongle driver step by step, without flashing. |
 | [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
@@ -93,3 +99,14 @@ source under the same license. There is no warranty.
 ## Special thanks
 - [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — this project was inspired by aaview-ce.
   Seeing it is what got development started here, and many of the concepts draw on it. Thank you.
+- [window-ce-mips-carplay-starter](https://github.com/cluth17/window-ce-mips-carplay-starter) (cluth17 and contributors, MIT) — this unit's
+  hardware decoder does not take CarPlay video (High profile, 8×8 transform). That project found the problem first
+  and solved it. Thank you.
+  - Code taken (commit `6f0e70c`, unchanged and with its MIT licence in
+    [`third_party/wince-carplay-starter/`](third_party/wince-carplay-starter)): the software H.264 decoder (`h264sw`,
+    with its MIPS assembly), the RGB565 conversion (`yuv565`), the checksum and PC comparison tool, `celd.py`, the
+    linker that turns clang output into a CE DLL, the PC emulator `cerun.py`, and the coredll ordinal list.
+  - Used as reference (our code is newly written): the CPC200-CCPA greeting order and timing, heartbeat, audio
+    announcements and format numbers, key-picture requests, the x264 settings of the test clips, and the insight
+    that a driver has to join the USB stack and can be loaded at run time without the registry (the driver
+    itself is ours).

@@ -19,6 +19,30 @@ build.bat
 산출물은 실사용 앱이 `app\cpview\out\`에(`cpview_typhon.exe`가 슬롯 시민, `cpview.exe`가 수동·진단용),
 프로브가 `tools\*\out\`에 나옵니다.
 
+### 동글 드라이버 시험 (`cpusbd.dll`)
+커널 드라이버라서 잘못되면 유닛이 멈출 수 있습니다. 그때는 전원을 껐다 켜면 됩니다. 플래시나 레지스트리에는 쓰지 않습니다.
+주행 중에는 하지 마세요.
+1. `app/cpusbd/out/cpusbd.dll`과 `tools/cpusbtest/out/cpusbtest.exe`를 USB의 한 폴더에 넣고 파일 탐색기에서
+   `cpusbtest.exe`를 실행합니다. 스택을 읽어 본 다음(1단계) 스택에 등록합니다(2단계). 동글은 필요 없습니다.
+2. `BOTH STEPS OK`가 나오면 성공입니다. 끝나면 전원을 껐다 켜세요. 로그는 USB의 `cpusbtest_log.txt`에 있습니다.
+
+동글과 주고받는 일은 앱이 합니다.
+
+### 소프트웨어 디코더 (`cpdec.dll`)
+디코더는 GNU C와 MIPS32 어셈블리라 eVC4로는 빌드할 수 없습니다. 그래서 별도 DLL로 만듭니다. `mipsel` 타깃이 있는
+clang과 python3가 필요합니다(WSL이나 Debian/Ubuntu라면 `apt install clang`).
+```bash
+bash app/cpdec/build.sh                    # -> app/cpdec/out/cpdec.dll
+python3 tools/cpdectest/make_clips.py      # 테스트 클립 (ffmpeg + libx264)
+bash app/cpdec/test.sh                     # PC에서 ffmpeg와 비트 단위 비교
+```
+유닛에서 재기: `cpdectest.exe`, `cpdec.dll`, `tools/cpdectest/out/`의 `.h264`·`.sum`을 USB의 한 폴더에 넣고 파일
+탐색기에서 `cpdectest.exe`를 실행합니다. 결과는 화면과 `\MD\cplink_log.txt`에 나옵니다. `sum ok`면 정확하고,
+`ms/picture`(decode + colour + copy)가 33보다 넉넉히 작아야 초당 30장이 됩니다.
+
+앱에 넣기: `build.bat`이 `cpdec.dll`, `cpusbd.dll`, 키 후크 `MatMessage.dll`을 `cpview_typhon.exe` 안에 넣습니다. 앱이 켜질 때 `\Storage Card`에
+풀어 놓으므로 USB로 따로 옮길 것이 없습니다. 디코더를 고쳤다면 `build.sh` 다음에 `build.bat`을 다시 돌리세요.
+
 ### 컴파일러 플래그와 이유
 `/D UNDER_CE=0x420 /D _WIN32_WCE=0x420 ... /D MIPSII /D UNICODE`, 링크는 `/SUBSYSTEM:WINDOWSCE,4.20
 /MACHINE:MIPS /ENTRY:WinMainCRTStartup`, libs는 `coredll.lib corelibc.lib`입니다(`cpvid`의 DirectShow는
@@ -41,9 +65,19 @@ build.bat
 실사용 앱(`app/cpview`)은 펌웨어로 설치합니다([SLOT-TAKEOVER](SLOT-TAKEOVER.md)와
 [`../firmware-tools/`](../firmware-tools)). `cpview_typhon.exe`를 빌드하고, 안 쓰는 DMB 소스 앱이
 `cpview`가 되도록 펌웨어를 리패킹한 뒤 플래시합니다. 앱은 페일세이프입니다.
-- USB에 `cpview_off.txt`가 있으면 비활성으로(순정처럼) 있습니다. 킬스위치입니다.
-- USB에 `cpview_slot.txt`가 있으면 arm하고 슬롯을 차지합니다.
-- 둘 다 없으면 비활성으로 남습니다.
+- USB 루트에 `cpview_off.txt`가 있으면 전부 멈춥니다. 슬롯도 차지하지 않고, USB 드라이버도 올리지 않고, 동글에도
+  접속하지 않습니다. 켜진 뒤에 이 USB를 꽂으면 동글 연결만 멈추고, 나머지는 재부팅해야 멈춥니다.
+- 킬 파일이 없으면 USB를 확인한 뒤(USB가 없으면 5초 뒤) 스스로 시작합니다. 켜는 파일은 없습니다.
+- USB가 5초보다 늦게 붙으면 킬 파일을 제때 못 봅니다(38초 걸린 적이 있음). 그때는 동글 연결만 멈추고 이미 올라간 USB
+  드라이버는 남습니다. 멈추지 않는 문제라면 USB를 꽂은 채 유닛만 다시 켜 보세요.
+- 키 후크 `\Storage Card\ISV\MatMessage.dll`은 패키지에도 들어 있습니다. 런처는 이 파일이 있으면 `ISV On`과 상관없이 부팅 때
+  불러오므로(`ISV On`은 `ISVAgentKronos.exe` 실행 여부만 정함) 유닛이 켜져 있는 동안에는 지우거나 바꿀 수 없습니다(오류 32).
+  플래시할 때는 런처가 먼저 종료되어 덮어쓸 수 있습니다. 이 부분은 업데이터 코드로만 확인했고 유닛에서는 미검증입니다.
+- USB 스택에 등록하다가 유닛이 멈추면, 다음 부팅에서는 드라이버를 한 번 건너뜁니다.
+
+로그: 동글을 꽂고 쓰는 동안에는 `\Storage Card`에 쌓이고 부팅해도 지워지지 않습니다. USB를 꽂고 켜거나 켜진 상태에서
+동글을 USB로 바꿔 꽂으면, 10초쯤 뒤 USB의 `saved_cpview_log.txt`(앱)와 `saved_cplink_log.txt`(동글)로 옮깁니다. USB에 제대로
+적혔는지 읽어서 확인한 뒤에만 원본을 지웁니다. 킬 파일이 있어도 옮깁니다.
 
 그래서 실험이 잘못되면 USB에 킬 파일을 넣고 재부팅하면 됩니다. 재플래시가 필요 없습니다. 그래도 순정
 복구 이미지(`CPVIEW_RECOVER=1`로 빌드)는 늘 준비해 두세요.

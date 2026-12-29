@@ -2,32 +2,57 @@
 
 *(English: [CPLINK.en.md](CPLINK.en.md))*
 
-CarlinKit CPC200-CCPA 동글을 꽂으면 바로 쓸 수 있게 미리 만든 계층. cpview에 컴파일되어 들어간다.
+CarlinKit CPC200-CCPA 동글과 이야기하는 계층. cpview에 컴파일되어 들어간다.
 
 ```
-  cpusb   (UWD 유저모드 USB 전송)            app/cplink/cpusb.{c,h}
-    │   "UWD1:" 열고 동글 OPEN, 생 bulk IN/OUT (커널 드라이버·USBware 패치 없음)
-  cplink  (CarlinKit 프레임 프로토콜)         app/cplink/cplink.{c,h}
-    │   16바이트 헤더(magic 0x55AA55AA | len | type | ~type) + 페이로드. CarPlay/AA 공용(모드는 OPEN).
-  cpview  (슬롯 앱에 통합)
-        on_video -> cppush  : DShow 푸시소스 -> Alchemy H.264 디코더 -> 렌더러(우리 창)
-        on_audio -> cpaudio : waveOut 스트리밍 (+ phoenix 소스 확보 grabAudio)
-        on_plugged          : 대기화면 <-> 투사 전환
+  CPD1:    (USB 클래스 드라이버)              app/cpusbd/  ★유닛에서는 로드까지만 확인 — 아래 참고
+    │
+  cpusb    (바이트 파이프)                    app/cplink/cpusb.{c,h}
+    │   ReadFile = bulk IN, WriteFile = bulk OUT. 드라이버와의 약속은 cpusb.h에 있음
+  cplink   (CarlinKit 프레임 프로토콜)         app/cplink/cplink.{c,h}
+    │   16바이트 헤더(magic 0x55AA55AA | len | type | ~type) + 페이로드. CarPlay/AA 공용
+  cpview   (슬롯 앱에 통합)
+        on_video -> cpvideo : 큐 -> 디코드 스레드 -> cpdec.dll(SW 디코더) -> RGB565 -> BitBlt
+        on_audio -> cpaudio : waveOut, 포맷마다 출력 하나(음악과 길안내 동시) + phoenix 소스 확보
+        on_plugged          : 대기화면 <-> 투사 전환, 키 가로채기 신호(cp_vlink)
         하드키(ISV 후크) -> cplink_send_command,  터치 -> cplink_send_touch
 ```
 
+## 전송: 드라이버 `cpusbd.dll`
+예전 설계는 `UWD1:` 디바이스의 요청으로 유저모드에서 bulk 전송을 하려 했다. 요청 처리부를 직접 읽어 보니 그
+요청들은 범용 USB 창구가 아니라 **iPod 전용**이었다. 세션 스레드를 띄우고 iPod 명령 패킷을 만드는 기능이다.
+결과값도 엉뚱한 자리에서 읽고 있어서 늘 성공으로 보였다. 그래서 이 경로는 코드에서 걷어냈다.
+
+이 유닛에는 표준 CE USB 클라이언트(`usbd.dll`)가 없고, 유닛의 USB 스택(USBware)은 남의 드라이버를 불러오는 기능이
+없다. 그래서 작은 커널 드라이버가 실행 중인 스택에 직접 등록한다. 스택에 들어 있는 USB 메모리 드라이버와 같은 방식이다.
+동글(1314:1520, 1314:1521)만 맡고, bulk 파이프 두 개를 `CPD1:`로 내놓는다. 레지스트리도 플래시도 쓰지 않는다.
+
+- **안전장치.** 드라이버를 올리기만 해서는 아무 일도 없다. 등록하기 전에 스택 코드 전체의 체크섬과 등록된 드라이버
+  목록을 확인하고, 아는 버전이 아니면 거절한다. 전원을 껐다 켜면 원래대로 돌아간다.
+- **켜고 끄기.** 앱이 켜질 때마다 드라이버를 올린다. USB에 `cpview_off.txt`가 있으면 올리지 않는다. 한 번 등록되면
+  전원을 끌 때까지 남는다. 등록하다가 유닛이 멈추면 다음 부팅에서는 한 번 건너뛴다.
+- **읽기 크기.** 드라이버는 부른 쪽이 원하는 만큼만 패킷 단위로 요청한다. 길이가 패킷 크기의 배수인 메시지는 끝을
+  알리는 짧은 패킷이 없어서, 크게 요청하면 마지막 조각이 다음 메시지가 올 때까지 묶인다.
+- **확인한 것과 남은 것.** 롬에서 꺼낸 실제 스택 코드를 PC 에뮬레이터에서 가짜 동글과 함께 돌려 확인했다: 열거, 늦은
+  등록, 큰 전송, 멈춤(stall) 복구, 시간 초과, 전송 중 분리, 다른 장치는 건드리지 않기. 유닛에서는 1단계(커널에 올리고
+  스택 체크섬 확인)까지 통과했다. **스택 등록과 진짜 동글은 유닛에서 아직 시험하지 않았다.**
+  시험 방법은 [BUILD](BUILD.md)에 있다.
+
 ## 흐름
-1. `cplink_open()` — UWD1: 열고 동글 OPEN, `CP_OPEN`(해상도/fps/format=5/packetMax=49152/iBox=2/mode=2) 전송, 이어서 `/tmp/screen_dpi`를 `CP_SENDFILE`로 보냄, 하트비트.
-2. 링크 스레드가 `cplink_pump()` 반복 — 16바이트 헤더 읽어 magic/~type 검증, 페이로드 수신 후 분기: `CP_VIDEO`(20바이트 서브헤더 뒤 H.264)→on_video, `CP_AUDIO`(12바이트 서브헤더, decodeType→rate/ch)→on_audio, `CP_PLUGGED/UNPLUGGED`→on_plugged. ~2초마다 하트비트.
-3. 호스트→박스: `cplink_send_touch`, `cplink_send_command`(siri/mic/미디어·통화 키).
+1. `cplink_open()` — 하트비트 스레드(2초)를 먼저 띄우고 인사말 11개를 20ms 간격으로 보낸다: `/tmp/screen_dpi`,
+   `CP_OPEN`, 야간·운전석·충전 모드, 박스 이름, 박스 설정 JSON(시각 포함), Wi-Fi 켜기, 5GHz, 마이크, 동글 자체 오디오 끄기.
+2. 1초 뒤 마지막 폰에 연결 요청, 15초 동안 폰이 없으면 페어링 모드. 세션 중에는 5초마다 키프레임 요청.
+3. 링크 스레드가 `cplink_pump()` 반복. 헤더가 깨지면 한 바이트씩 밀며 다시 맞추고, 너무 큰 메시지는 읽어서 버린다.
+   한 바이트짜리 오디오 알림과 볼륨 메시지는 PCM으로 재생하지 않는다.
+4. 터치는 0~10000으로 환산해 누름·이동·뗌을 보낸다. 파이프가 끊기면 세션 종료로 처리하고 3초마다 다시 연다.
 
-## CarPlay vs Android Auto
-전송·프레이밍 동일. 박스가 폰 종류를 자동 감지하며, 헤드유닛 쪽(디코드/렌더/오디오/입력)은 모드와 무관하게 같다.
-
-## scaffold가 아니라 실제 구현 / 첫 연결 때 확인할 2가지
-오디오(waveOut)·영상(DShow 푸시소스, `IGraphBuilder::Render`로 디코더 자동 연결)·프로토콜은 실제 구현. 하드웨어 없이 100% 확정 못 하는 건 각각 한 곳에 격리:
-1. **cpusb 요청블록 필드 오프셋** (정적 RE값) — 첫 live bulk에서 `\MD\cplink_log.txt`의 `GET_VERSION ok` 뒤 `OPEN/BULK rc`로 확인. GET_VERSION은 되는데 OPEN이 안 되면 오프셋 문제.
-2. **디코더가 받는 H.264 미디어타입** — `cppush.c fillMediaType()`. `Render` 결과 + 연결 필터목록 로그로 확인(`cpushtest.exe`로 동글 없이도 가능).
+## 영상
+유닛의 하드웨어 디코더는 CarPlay 동글이 보내는 High 프로파일 8×8 변환을 풀지 못한다(유닛에서 확인). 그래서 디코딩은
+`cpdec.dll`이 한다. 만드는 법과 유닛에 넣는 법은 [BUILD](BUILD.md)에 있다.
+- 디코드가 밀리면 디코딩은 계속하되 그리기를 건너뛰고, 큐가 차면 다음 키프레임부터 새로 시작한다.
+- 후진하거나 다른 소스로 가면 창을 먼저 숨긴다. 일반 창에 그리므로 오버레이 문제도 없다.
+- USB나 `\Storage Card`에 `cpview_hw.txt`가 있으면 하드웨어 경로(`cppush`)를 쓴다. 8×8이 없는 스트림 실험용이다.
 
 ## 로그
 USB 있으면 `\MD\cplink_log.txt`, 없으면 영구 플래시 `\Storage Card\cplink_log.txt`(동글 세션). 재부팅 때 USB 있으면 cpview가 `\MD\saved_cplink_log.txt`로 옮긴다. (`\Temp`는 휘발이라 안 씀.)
+영상은 300장마다 걸린 시간과 디코더가 일한 시간을 남긴다.

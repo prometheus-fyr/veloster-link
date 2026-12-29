@@ -25,6 +25,12 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | 경로 | 내용 |
 |------|------|
 | [`app/cpview/`](app/cpview) | 실사용 앱. CarPlay/AA 대기 화면과 순정 소스-슬롯 시민 노릇(차지·양보·재차지, USB 킬스위치로 안전). |
+| [`app/cplink/`](app/cplink) | 동글 링크. CarlinKit 프로토콜, 영상 큐, waveOut 오디오. cpview에 함께 링크됩니다. |
+| [`app/cpdec/`](app/cpdec) | 소프트웨어 H.264 디코더 DLL(`cpdec.dll`). 디코더 본체는 아래 `third_party/`에서 가져왔습니다. |
+| [`app/cpusbd/`](app/cpusbd) | 동글용 USB 커널 드라이버(`cpusbd.dll`, `CPD1:`). 유닛에서는 로드까지만 확인했고 실제 동글은 미검증입니다. |
+| [`third_party/`](third_party) | 다른 프로젝트에서 가져온 코드(원 라이선스 유지). |
+| [`tools/cpdectest/`](tools/cpdectest) | 테스트 프로브. 소프트웨어 디코더가 유닛에서 정확하고 충분히 빠른지 동글 없이 잽니다. |
+| [`tools/cpusbtest/`](tools/cpusbtest) | 테스트 프로브. 동글 드라이버를 플래시 없이 단계별로 시험합니다. |
 | [`tools/cpvid/`](tools/cpvid) | 테스트 프로브. 온유닛 H.264 디코드·렌더를 확인하고 어떤 디코더·렌더러를 쓰는지 보고합니다. |
 | [`tools/audiotest/`](tools/audiotest) | 테스트 프로브. 활성 소스를 바꿔가며 톤을 재생해, 우리 PCM이 앰프로 가는 소스를 찾습니다. |
 | [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브. USB 스택과 DirectShow, 실행 프로세스를 읽기 전용으로 덤프합니다. |
@@ -85,3 +91,12 @@ Copyright (C) 2026 Prometheus
 ## 스페셜 땡스
 - [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — 이 프로젝트는 aaview-ce에서 영감을 받았습니다.
   aaview-ce를 보고 개발을 시작했고, 개념적으로도 많이 참고했습니다. 감사합니다.
+- [window-ce-mips-carplay-starter](https://github.com/cluth17/window-ce-mips-carplay-starter) (cluth17과 기여자들, MIT) — 이 유닛의 하드웨어 디코더는
+  CarPlay 영상(High 프로파일, 8×8 변환)을 못 풉니다. 그 문제를 먼저 밝혀내고 해결한 프로젝트입니다. 감사합니다.
+  - 가져온 코드(커밋 `6f0e70c`, [`third_party/wince-carplay-starter/`](third_party/wince-carplay-starter)에 MIT
+    라이선스와 함께 원본 그대로): 소프트웨어 H.264 디코더(`h264sw`, MIPS 어셈블리 포함), RGB565 변환(`yuv565`),
+    체크섬과 PC용 비교 도구, clang 결과물을 CE용 DLL로 묶는 링커 `celd.py`, PC용 에뮬레이터 `cerun.py`,
+    coredll 번호표.
+  - 참고한 내용(코드는 새로 썼습니다): CPC200-CCPA의 연결 순서와 타이밍, 하트비트, 오디오 알림과 포맷 번호,
+    키프레임 요청, x264 테스트 클립 설정, USB 스택에 드라이버를 붙여야 한다는
+    점과 레지스트리 없이 실행 중에 올릴 수 있다는 점(드라이버 자체는 새로 만들었습니다).

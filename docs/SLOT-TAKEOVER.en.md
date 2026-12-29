@@ -42,12 +42,10 @@ Because a bad slot app can crash‑loop the unit before any recovery path is rea
 is **fail‑safe by construction** (see `app/cpview/cpview.c`):
 
 - It boots **inert**: only a hidden keep‑alive window, sending nothing — it cannot crash the boot.
-- It then reads the USB stick (`\MD`) and decides, **kill‑switch first**:
-  - a **kill file** present → stay inert forever (behave like stock);
-  - an **arm file** present (and no kill file) → announce and take the slot;
-  - neither within a timeout → stay inert.
+- It then reads the USB stick (`\MD`) and decides, **kill‑switch first**: with a **kill file** it stays inert, without
+  one it announces and takes the slot. Without a stick it starts after 5 seconds.
 - So a bad experiment is stopped by dropping the kill file on the USB and rebooting — no reflash
-  needed — and a missing/late USB simply yields "no takeover", never a crash loop.
+  needed. A stick that mounts later than those 5 seconds is not seen in time, though.
 
 This keeps slot experiments recoverable without touching the launcher binary. Even so, reflashing can
 brick the unit, and building, modifying, flashing and running this is **entirely the runner's own

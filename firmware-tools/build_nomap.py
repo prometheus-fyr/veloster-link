@@ -8,14 +8,18 @@ HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,HERE)
 import lgu_repack as R
 LGU_IN=os.environ.get("LGU_IN","upgrade.lgu")
 RECOVER=os.environ.get("CPVIEW_RECOVER")=="1"   # recovery: keep stock typhon.exe, bump version
-LGU_OUT=(os.environ.get("LGU_OUT_RECOVER","upgrade_515_recover.lgu") if RECOVER
-         else os.environ.get("LGU_OUT","upgrade_517_nomap.lgu"))
+LGU_OUT=(os.environ.get("LGU_OUT_RECOVER","upgrade_recover.lgu") if RECOVER
+         else os.environ.get("LGU_OUT","upgrade_cpview.lgu"))
 EXD=os.environ.get("LGU_EXTRACTED",os.path.abspath(HERE+"/../firmware-extracted"))+"/"
-ZB=R.ZB; VSTR=("5.2.15(FS-KOR1)" if RECOVER else "5.2.17(FS-KOR1)")
+ZB=R.ZB; VSTR=os.environ.get("LGU_VERSION","5.2.22" if RECOVER else "5.2.21")+"(FS-KOR1)"   # must be higher than what is installed
 DROP_PREFIX="Storage Card4/"
 BMPS=["Storage Card/skin/type_a/info/datc/datc_full_bg.bmp",
       "Storage Card/skin/type_a/info/datc/datc_full_wind_01.bmp",
       "Storage Card/skin/type_a/info/datc/datc_full_wind_02.bmp"]
+# Files the stock package does not have, added after its last entry. The updater makes missing folders, and kronos (which
+# keeps the key hook loaded) has ended before anything is unpacked: the package replaces kronos.exe itself, earlier on.
+ADD={} if RECOVER else {"Storage Card/ISV/MatMessage.dll":os.path.abspath(HERE+"/../tools/cphook/out/MatMessage.dll")}
+ADD_LIKE="Storage Card/System/typhon.exe"   # their zip records are copies of this one's
 CPVIEW_TYPHON=os.environ.get("CPVIEW_TYPHON",os.path.abspath(HERE+"/../app/cpview/out/cpview_typhon.exe"))
 
 def add_okbtn_cave(v):
@@ -142,9 +146,12 @@ def build_new_raw(z):
     #      KOR trim has DMB but the user doesn't use it (service EOL); taking slot 0x05 inherits its
     #      full source / SHOW-HIDE / AV-order wiring -> the "DMB" source entry becomes the CarPlay viewer.
     if not RECOVER:
-        out["Storage Card/System/typhon.exe"]=open(CPVIEW_TYPHON,'rb').read()
+        cp=open(CPVIEW_TYPHON,'rb').read()
+        for n,f in (('cpdec.dll','../app/cpdec/out/cpdec.dll'),('cpusbd.dll','../app/cpusbd/out/cpusbd.dll'),('MatMessage.dll','../tools/cphook/out/MatMessage.dll')):
+            assert open(os.path.join(HERE,f),'rb').read() in cp, n+' is not inside cpview: build cpdec first, then run build.bat again'
+        out["Storage Card/System/typhon.exe"]=cp
     else:
-        print("  RECOVER: keeping STOCK typhon.exe (no cpview), version 5.2.15")
+        print("  RECOVER: keeping STOCK typhon.exe (no cpview), version",VSTR)
     return out
 
 def main(write=False):
@@ -196,6 +203,18 @@ def main(write=False):
         if name in DROP: continue
         rec=patched[name][0] if name in patched else rp(ZB+lho,end-lho)
         new_lho[name]=cur; tail+=rec; cur+=len(rec)
+    added=bytearray()                        # CD records of the added files
+    rec0=next(bytes(cd[o:o+46]) for o in [cmap[ADD_LIKE][0]-(ZB+cdoff)])
+    for name,path in ADD.items():
+        assert name.lower() not in (n.lower() for n in cmap), name
+        raw=open(path,'rb').read(); crc=zlib.crc32(raw)&0xffffffff; nm=name.encode('latin1')
+        lh=bytearray(rp(ZB+cmap[ADD_LIKE][1],30)); flag,method,dostime=struct.unpack_from("<HHH",lh,6)
+        assert method==8 and flag==1,(method,flag)
+        co=zlib.compressobj(9,zlib.DEFLATED,-15); blob=R.zc_encrypt_entry(co.compress(raw)+co.flush(),crc,flag,dostime)
+        struct.pack_into("<IIIHH",lh,14,crc,len(blob),len(raw),len(nm),0)
+        c=bytearray(rec0); struct.pack_into("<IIIHHH",c,16,crc,len(blob),len(raw),len(nm),0,0); struct.pack_into("<I",c,42,cur)
+        rec=bytes(lh)+nm+blob; tail+=rec; cur+=len(rec); added+=c+nm
+        print(f"  add {name}: {len(raw)} bytes, last in the package")
     new_cdoff=cur
     # rebuild CD (drop map records)
     ncd=bytearray(); i=0; kept=0
@@ -209,6 +228,7 @@ def main(write=False):
             _,crc,ncs,us=patched[nm]; struct.pack_into("<I",rec,16,crc); struct.pack_into("<I",rec,20,ncs)
             struct.pack_into("<I",rec,24,us)                # CD uncompressed size (allow growth)
         ncd+=rec; kept+=1
+    ncd+=added; kept+=len(ADD)
     tail+=ncd
     struct.pack_into("<H",eocd,8,kept); struct.pack_into("<H",eocd,10,kept)
     struct.pack_into("<I",eocd,12,len(ncd)); struct.pack_into("<I",eocd,16,new_cdoff)

@@ -1,0 +1,1 @@
+-O2 -fno-unroll-loops -fno-strict-aliasing -mllvm -disable-mips-df-forward-search=0 -mllvm -disable-mips-df-succbb-search=0

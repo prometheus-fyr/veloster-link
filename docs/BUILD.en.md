@@ -19,6 +19,32 @@ build.bat
 Outputs: the production app at `app\cpview\out\` (`cpview_typhon.exe` = slot citizen,
 `cpview.exe` = passive/diagnostic), probes at `tools\*\out\`.
 
+### Trying the dongle driver (`cpusbd.dll`)
+This is a kernel driver: if it goes wrong the unit can freeze. Power it off and on then. Nothing is written to flash or to
+the registry. Do not do this while driving.
+1. Put `app/cpusbd/out/cpusbd.dll` and `tools/cpusbtest/out/cpusbtest.exe` into one folder on the USB stick and start
+   `cpusbtest.exe` from the file explorer. It looks at the USB stack (step 1), then joins it (step 2). No dongle needed.
+2. `BOTH STEPS OK` means success. Switch the unit off and on afterwards. The log is `cpusbtest_log.txt` on the stick.
+
+Talking to the dongle is the app's job.
+
+### Software decoder (`cpdec.dll`)
+The decoder is GNU C plus MIPS32 assembly, which eVC4 cannot build, so it is a DLL of its own. It needs a clang with the
+`mipsel` target and python3 (WSL or Debian/Ubuntu: `apt install clang`).
+```bash
+bash app/cpdec/build.sh                    # -> app/cpdec/out/cpdec.dll
+python3 tools/cpdectest/make_clips.py      # test clips (ffmpeg + libx264)
+bash app/cpdec/test.sh                     # bit for bit against ffmpeg, on the PC
+```
+Measuring on the unit: put `cpdectest.exe`, `cpdec.dll` and the `.h264` and `.sum` files of `tools/cpdectest/out/` into
+one folder on the USB stick and start `cpdectest.exe` from the file explorer. The result is on the screen and in
+`\MD\cplink_log.txt`. `sum ok` means it is correct; `ms/picture` (decode + colour + copy) must be well below 33 for 30 pictures
+a second.
+
+For the app: `build.bat` puts `cpdec.dll`, `cpusbd.dll` and the key hook `MatMessage.dll` inside `cpview_typhon.exe`, which unpacks them to
+`\Storage Card` when it starts, so nothing has to be carried over by USB. After changing the decoder run `build.sh`, then
+`build.bat` again.
+
 ### Compiler flags (why)
 `/D UNDER_CE=0x420 /D _WIN32_WCE=0x420 ... /D MIPSII /D UNICODE`, link
 `/SUBSYSTEM:WINDOWSCE,4.20 /MACHINE:MIPS /ENTRY:WinMainCRTStartup`, libs `coredll.lib corelibc.lib`
@@ -41,9 +67,21 @@ A plain FAT USB stick mounts as `\MD`. The unit exposes a file explorer through 
 **Production app (`app/cpview`)** — firmware install (see [SLOT-TAKEOVER](SLOT-TAKEOVER.en.md) and
 [`../firmware-tools/`](../firmware-tools)): build `cpview_typhon.exe`, repack the firmware so the
 unused DMB source app is `cpview`, and flash. The app is fail‑safe:
-- a `cpview_off.txt` on the USB → stay inert (behave stock) — the **kill‑switch**;
-- a `cpview_slot.txt` on the USB → arm and take the slot;
-- neither → stay inert.
+- a `cpview_off.txt` in the root of the USB stick → all stop: no slot, no USB driver, no dongle. Plugged in later, it only
+  stops the dongle link; the rest needs a reboot;
+- no kill file → after checking the USB (or after 5 s without one) it starts by itself. There is no file to turn it on;
+- a stick that takes longer than 5 s to mount (38 s has been seen) is too late for the kill file: it then only stops the
+  dongle link, and the USB driver that is already loaded stays until the next reboot;
+- the key hook `\Storage Card\ISV\MatMessage.dll` is also in the package. The launcher loads it at boot whenever it is there,
+  whatever `ISV On` says (that only decides whether `ISVAgentKronos.exe` is started), so it cannot be deleted or replaced
+  while the unit is running (error 32). During a flash the launcher ends first and the file can be overwritten. This is
+  read from the updater's code, not yet verified on the unit;
+- if the unit stops while joining the USB stack, the next boot goes without the driver once.
+
+Logs: while the dongle is in, they collect on `\Storage Card`, and a reboot does not wipe them. Start with a USB stick in,
+or swap the dongle for one while running, and after about 10 seconds they are moved to `saved_cpview_log.txt` (app) and
+`saved_cplink_log.txt` (dongle) on the stick. The originals are deleted only after the copy has been read back. This also
+works with the kill file on the stick.
 
 So a bad experiment is undone by dropping the kill file on the USB and rebooting — no reflash. Keep a
 stock **recovery image** (build with `CPVIEW_RECOVER=1`) on hand regardless.

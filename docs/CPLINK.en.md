@@ -1,52 +1,65 @@
-# cplink — dongle link structure (CarPlay & Android Auto)
+# cplink — dongle link architecture (CarPlay & Android Auto)
 
-Pre-built so that when the CarlinKit CPC200-CCPA arrives it can be wired up and tested immediately.
-Three layers:
+*(한국어: [CPLINK.md](CPLINK.md))*
+
+The layer that talks to the CarlinKit CPC200-CCPA dongle. It is compiled into cpview.
 
 ```
-  cpusb   (UWD user-mode USB transport)   cpusb.h / cpusb.c
-    │   open "UWD1:", OPEN the dongle, raw bulk IN/OUT (no kernel driver, no USBware patch)
-  cplink  (CarlinKit framed protocol)     cplink.h / cplink.c
-    │   16-byte header (magic 0x55AA55AA | len | type | ~type) + payload; one protocol for BOTH
-    │   CarPlay and Android Auto (mode chosen in CP_OPEN). Pump reads+dispatches; send touch/command.
-  cpview  (integration — the slot app)
-        on_video -> DShow push source -> Alchemy H.264 decoder -> renderer (our window)
-        on_audio -> waveOut (+ phoenix source grab, AUDIO_SRC)
-        on_plugged -> standby screen <-> active projection
-        hard keys (from the ISV hook, WM_CP_HARDKEY) -> cplink_send_command(...)
-        touch (WM_LBUTTONDOWN/MOVE/UP) -> cplink_send_touch(...)
+  CPD1:    (USB class driver)                 app/cpusbd/  ★only loading verified on the unit, see below
+    │
+  cpusb    (byte pipe)                        app/cplink/cpusb.{c,h}
+    │   ReadFile = bulk IN, WriteFile = bulk OUT. The contract with the driver is in cpusb.h
+  cplink   (CarlinKit framed protocol)        app/cplink/cplink.{c,h}
+    │   16-byte header (magic 0x55AA55AA | len | type | ~type) + payload, same for CarPlay and AA
+  cpview   (in the slot app)
+        on_video -> cpvideo : queue -> decode thread -> cpdec.dll (software decoder) -> RGB565 -> BitBlt
+        on_audio -> cpaudio : waveOut, one output per format (music and directions together) + phoenix source grab
+        on_plugged          : standby <-> projection, key interception signal (cp_vlink)
+        hard keys (ISV hook) -> cplink_send_command,  touch -> cplink_send_touch
 ```
 
-## Message flow
-1. `cplink_open()` opens `UWD1:`, OPENs the dongle, sends `CP_OPEN` (width/height/fps/dpi/format/mode)
-   and a first heartbeat.
-2. A link thread calls `cplink_pump()` in a loop: it reads a 16-byte header, validates
-   `magic`/`~type`, reads `length` payload bytes into the reassembly buffer, and dispatches:
-   - `CP_VIDEO` → H.264 ES (after the video sub-header) → `on_video`
-   - `CP_AUDIO` → PCM (after the audio sub-header) → `on_audio`
-   - `CP_PLUGGED` / `CP_UNPLUGGED` → `on_plugged`
-   - heartbeat/settings/phase → (noted)
-   It also emits a heartbeat every ~2 s.
-3. Host → box: `cplink_send_touch(action,x,y)`, `cplink_send_command(value)` (Siri, mic, media keys,
-   call/end — the ISV-hook keycodes map to `CPCMD_*`).
+## Transport: the driver `cpusbd.dll`
+The old design meant to do bulk transfers from user mode through requests to the `UWD1:` device. Reading the request
+handlers showed that they are not a general USB interface but **iPod-only**: they start a session thread and build iPod
+command packets. The result was also read from the wrong place, so it always looked like success. That path is gone.
 
-## CarPlay vs Android Auto
-Same transport and framing; the dongle switches behind `CP_OPEN.phoneWorkMode` / box settings. The
-head-unit side (decode, render, audio, input) is identical, so cpview needs no per-mode branches
-except any UI hints from `on_plugged`.
+This unit has no standard CE USB client (`usbd.dll`), and its USB stack (USBware) has no loader for other people's
+drivers. So a small kernel driver registers itself with the running stack, the same way the stack's own mass-storage
+driver does. It claims only the dongle (1314:1520, 1314:1521) and offers its two bulk pipes as `CPD1:`. It writes neither
+to the registry nor to flash.
 
-## What is scaffold vs confirmed-with-the-live-dongle (TODO)
-- **cpusb request-block field offsets** (`OFF_BUF/OFF_EP/OFF_LEN/OFF_RET`, transferred-count readback)
-  — from static RE; confirm on the first live bulk OPEN/IN/OUT.
-- **Video/audio sub-header sizes and fields** (`CP_VIDEO_SUBHDR`, `CP_AUDIO_SUBHDR`, audio rate/ch) —
-  parse from the first real frames.
-- **`CPCMD_*` key/command codes** and **touch coordinate scale** — verify against the dongle.
-- **Byte-stream resync** in `cplink_pump` (currently drops a frame on a bad header) — add if the pipe
-  ever returns mid-message.
+- **Safety.** Loading the driver does nothing. Before it registers, it checks a checksum over the stack's whole code and
+  the list of registered drivers, and refuses anything but the version it knows. A power cycle undoes everything.
+- **On and off.** The app loads the driver at every start, unless `cpview_off.txt` is on the USB stick. Once registered it
+  stays until power-off. If the unit stops while joining, the next boot goes without the driver once.
+- **Read size.** The driver asks for no more than the caller wants, in whole packets. A message whose length is a multiple
+  of the packet size ends without a short packet, so a bigger request would hold its last part back until the next message.
+- **Checked, and not checked.** The real stack code from the ROM was run in an emulator on the PC with a fake dongle:
+  enumeration, late registration, big transfers, stall recovery, timeouts, unplugging in the middle of transfers, leaving
+  other devices alone. On the unit, step 1 passed: the driver loads and the stack's checksum matches.
+  **Joining the stack and a real dongle are still untested there.** How to try it is in [BUILD](BUILD.en.md).
 
-## First live test (when the dongle arrives)
-1. `cpusb_open()` alone: confirm `UWD1:` opens and OPEN (type 0x04) reaches the configured state
-   (GET_VERSION already worked on-unit).
-2. One bulk IN: confirm a `CP_PLUGGED` / box-settings message arrives with a valid header.
-3. Feed `on_video` H.264 into the DShow push source (see cpview video render) → picture on screen.
-4. `on_audio` → waveOut; `send_touch` → cursor moves on the phone; `send_command` → media keys.
+## Flow
+1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 20 ms apart: `/tmp/screen_dpi`,
+   `CP_OPEN`, night / hand-drive / charge mode, box name, box settings JSON (with the time), Wi-Fi on, 5 GHz, microphone,
+   and the dongle's own audio off.
+2. After 1 s it asks to connect to the last phone; after 15 s without a phone it opens for pairing. During a session it
+   asks for a key picture every 5 s.
+3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
+   messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
+4. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
+
+## Video
+The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
+(checked on the unit). `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+- When decoding falls behind, it goes on decoding but skips drawing; when the queue is full it starts over at the next
+  key picture.
+- For reverse gear or another source the window is hidden first. Drawing goes to an ordinary window, so there is no
+  overlay problem.
+- With a file `cpview_hw.txt` on the USB stick or in `\Storage Card` the hardware path (`cppush`) is used instead, for
+  experiments with streams without the 8×8 transform.
+
+## Logs
+`\MD\cplink_log.txt` when a USB stick is in, otherwise `\Storage Card\cplink_log.txt` on the persistent flash (dongle
+session). On the next boot with a stick, cpview moves it to `\MD\saved_cplink_log.txt`. (`\Temp` is volatile and not used.)
+For video it writes, every 300 pictures, the time they took and how long the decoder was busy.

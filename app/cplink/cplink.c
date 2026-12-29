@@ -1,89 +1,201 @@
 /*
- * cplink.c - CarlinKit dongle link framing / pump / send (scaffold).
+ * cplink.c - CarlinKit dongle link: framing, greeting, heartbeat, dispatch, sends.
  *
- * Reads 16-byte header then payload from the dongle's bulk IN pipe, validates the magic + type-check,
- * and dispatches to the integrator callbacks. Sends OPEN / TOUCH / COMMAND / HEARTBEAT on bulk OUT.
- * Sub-header sizes marked TODO are confirmed against the live dongle.
+ * Threads: the link thread calls cplink_open/pump/close. A heartbeat thread runs while the link is
+ * open, because the pump blocks in USB reads and the dongle resets itself when heartbeats stop.
+ * The UI thread sends touches and commands. Every message goes out as ONE transfer under txLock.
  */
 #include "cplink.h"
 #include "cplog.h"
+#include <stdio.h>
+#include <string.h>
+
+#define CP_VIDEO_SUBHDR 20            /* width, height, flags, length, unknown - then H.264 */
+#define CP_AUDIO_SUBHDR 12            /* format(u32), volume(float), stream(u32) - then PCM */
+#define MAX_PAYLOAD     (1u << 20)    /* a longer length means the header is garbage */
+#define TX_MAX          512
+
+#define BEAT_MS         2000
+#define CONNECT_MS      1000          /* after the greeting: connect to the known phone */
+#define PAIR_MS         15000         /* still no phone: open for pairing */
+#define KEYFRAME_MS     5000          /* bounds how long a damaged picture can stay */
+#define PAYLOAD_IDLE    5             /* empty reads in a row inside a message before giving up */
 
 static int g_ldbg = 0;
 
-#define CP_VIDEO_SUBHDR 20   /* TODO: width,height,flags,... before the H.264 ES (verify live) */
-#define CP_AUDIO_SUBHDR 12   /* TODO: decodeType,volume,audioType before PCM (verify live) */
-#define HEARTBEAT_MS    2000
+/* bytes, not DWORD casts: MIPS faults on unaligned words */
+static int put32(unsigned char *p, DWORD v)
+{ p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); return 4; }
+static DWORD get32(const unsigned char *p)
+{ return (DWORD)p[0] | ((DWORD)p[1] << 8) | ((DWORD)p[2] << 16) | ((DWORD)p[3] << 24); }
 
+/* ---- sending ---- */
 static int sendMsg(cplink_t *lk, DWORD type, const void *payload, int len)
 {
-    cp_hdr_t h;
-    h.magic = CPLINK_MAGIC;
-    h.length = (DWORD)len;
-    h.type = type;
-    h.type_chk = ~type;
-    if (cpusb_bulk_out(&lk->usb, &h, sizeof(h)) < 0) return -1;
-    if (len > 0 && payload) {
-        if (cpusb_bulk_out(&lk->usb, payload, len) < 0) return -1;
+    unsigned char b[16 + TX_MAX]; int rc = -1;
+    if (len < 0 || len > TX_MAX) return -1;
+    put32(b, CPLINK_MAGIC); put32(b + 4, (DWORD)len); put32(b + 8, type); put32(b + 12, ~type);
+    if (len) memcpy(b + 16, payload, len);
+    EnterCriticalSection(&lk->txLock);
+    if (lk->open) rc = cpusb_bulk_out(&lk->usb, b, 16 + len);
+    LeaveCriticalSection(&lk->txLock);
+    return rc < 0 ? -1 : 0;
+}
+
+int cplink_send_heartbeat(cplink_t *lk) { return sendMsg(lk, CP_HEARTBEAT, NULL, 0); }
+
+int cplink_send_command(cplink_t *lk, DWORD value)
+{
+    unsigned char p[4];
+    put32(p, value);
+    return sendMsg(lk, CP_COMMAND, p, sizeof(p));
+}
+
+static DWORD clamp10k(int v) { return (DWORD)(v < 0 ? 0 : v > 10000 ? 10000 : v); }
+
+int cplink_send_touch(cplink_t *lk, int action, int x, int y)
+{
+    unsigned char p[16];
+    put32(p, (DWORD)action); put32(p + 4, clamp10k(x)); put32(p + 8, clamp10k(y)); put32(p + 12, 0);
+    return sendMsg(lk, CP_TOUCH, p, sizeof(p));
+}
+
+/* nameLen(u32) + name(incl NUL) + contentLen(u32) + content */
+int cplink_send_file(cplink_t *lk, const char *name, const void *data, int len)
+{
+    unsigned char b[TX_MAX]; int nl = (int)strlen(name) + 1, off = 0;
+    if (len < 0 || 8 + nl + len > (int)sizeof(b)) return -1;
+    off += put32(b, (DWORD)nl);
+    memcpy(b + off, name, nl); off += nl;
+    off += put32(b + off, (DWORD)len);
+    if (len) memcpy(b + off, data, len);
+    return sendMsg(lk, CP_SENDFILE, b, off + len);
+}
+
+static int sendFileNum(cplink_t *lk, const char *name, DWORD v)
+{
+    unsigned char p[4];
+    put32(p, v);
+    return cplink_send_file(lk, name, p, 4);
+}
+
+static DWORD unixTime(void)
+{
+    SYSTEMTIME st; FILETIME ft; unsigned __int64 t;
+    GetSystemTime(&st);
+    if (!SystemTimeToFileTime(&st, &ft)) return 0;
+    t = ((unsigned __int64)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    t /= 10000000;
+    return (DWORD)(t - (((unsigned __int64)2 << 32) | 0xB6109100));      /* 11644473600 s: 1601 -> 1970 */
+}
+
+/* The greeting, in the order the dongle expects (DPI before OPEN), about 20 ms apart. Until it is
+ * complete the dongle restarts itself every ~13 s. */
+static int greet(cplink_t *lk, const cp_open_t *c)
+{
+    unsigned char p[28]; char js[160]; int n = 0, i, rc = 0;
+    static const DWORD cmds[] = { CPCMD_WIFI_ON, CPCMD_WIFI_5G, CPCMD_MIC, CPCMD_AUDIO_OFF };
+    /* AUDIO_OFF (23): the dongle must not play over its own radio; sound comes to us over USB */
+
+    rc |= sendFileNum(lk, "/tmp/screen_dpi", 160); Sleep(20);
+    n += put32(p + n, c->width);  n += put32(p + n, c->height);    n += put32(p + n, c->fps);
+    n += put32(p + n, c->format); n += put32(p + n, c->packetMax); n += put32(p + n, c->iBoxVersion);
+    n += put32(p + n, c->phoneWorkMode);
+    rc |= sendMsg(lk, CP_OPEN, p, n); Sleep(20);
+    rc |= sendFileNum(lk, "/tmp/night_mode", 0); Sleep(20);
+    rc |= sendFileNum(lk, "/tmp/hand_drive_mode", 0); Sleep(20);
+    rc |= sendFileNum(lk, "/tmp/charge_mode", 1); Sleep(20);
+    rc |= cplink_send_file(lk, "/etc/box_name", "Veloster", 8); Sleep(20);
+    sprintf(js, "{\"mediaDelay\":300,\"syncTime\":%lu,\"androidAutoSizeW\":%lu,\"androidAutoSizeH\":%lu}",
+            (unsigned long)unixTime(), (unsigned long)c->width, (unsigned long)c->height);
+    rc |= sendMsg(lk, CP_BOXSETTINGS, js, (int)strlen(js)); Sleep(20);
+    for (i = 0; i < (int)(sizeof(cmds) / sizeof(cmds[0])); i++) { rc |= cplink_send_command(lk, cmds[i]); Sleep(20); }
+    return rc ? -1 : 0;
+}
+
+/* ---- heartbeat and the timed commands ---- */
+static DWORD WINAPI beatMain(LPVOID arg)
+{
+    cplink_t *lk = (cplink_t *)arg;
+    DWORD t0 = GetTickCount(), beat = t0 - BEAT_MS, key = t0;
+    int connected = 0, paired = 0;
+    while (WaitForSingleObject(lk->beatStop, 100) == WAIT_TIMEOUT) {
+        DWORD now = GetTickCount();
+        if (now - beat >= BEAT_MS) { beat = now; cplink_send_heartbeat(lk); }
+        if (lk->plugged) {
+            connected = paired = 1;
+            if (now - key >= KEYFRAME_MS) { key = now; cplink_send_command(lk, CPCMD_KEYFRAME); }
+        } else {
+            if (!connected && now - t0 >= CONNECT_MS) { connected = 1; cplink_send_command(lk, CPCMD_CONNECT); }
+            if (!paired && now - t0 >= PAIR_MS) { paired = 1; cplog("cplink: no phone yet, opening for pairing"); cplink_send_command(lk, CPCMD_PAIR); }
+        }
     }
     return 0;
 }
 
-int cplink_send_heartbeat(cplink_t *lk)
+/* ---- open / close ---- */
+void cplink_init(cplink_t *lk)
 {
-    lk->lastBeat = GetTickCount();
-    return sendMsg(lk, CP_HEARTBEAT, NULL, 0);
-}
-
-int cplink_send_command(cplink_t *lk, DWORD value)
-{
-    DWORD v = value;
-    return sendMsg(lk, CP_COMMAND, &v, sizeof(v));
-}
-
-int cplink_send_touch(cplink_t *lk, int action, int x, int y)
-{
-    DWORD p[4];
-    p[0] = (DWORD)action;
-    p[1] = (DWORD)x;         /* normalized 0..10000 (TODO: confirm scale) */
-    p[2] = (DWORD)y;
-    p[3] = 0;
-    return sendMsg(lk, CP_TOUCH, p, sizeof(p));
-}
-
-/* CP_SENDFILE: nameLen(u32) + name(incl NUL) + contentLen(u32) + content. Used for /tmp/screen_dpi etc. */
-int cplink_send_file(cplink_t *lk, const char *name, const void *data, int len)
-{
-    unsigned char buf[320]; int nl = 0, off = 0;
-    while (name[nl]) nl++; nl++;                       /* include the NUL terminator */
-    if (8 + nl + (len > 0 ? len : 0) > (int)sizeof(buf)) return -1;
-    *(DWORD *)(buf + off) = (DWORD)nl; off += 4;
-    memcpy(buf + off, name, nl); off += nl;
-    *(DWORD *)(buf + off) = (DWORD)len; off += 4;
-    if (len > 0 && data) { memcpy(buf + off, data, len); off += len; }
-    return sendMsg(lk, CP_SENDFILE, buf, off);
+    memset(lk, 0, sizeof(*lk));
+    lk->usb.dev = INVALID_HANDLE_VALUE;
+    InitializeCriticalSection(&lk->txLock);
 }
 
 int cplink_open(cplink_t *lk, const cplink_cb_t *cb, cp_mode_t mode, const cp_open_t *cfg,
                 unsigned char *rxbuf, int rxcap)
 {
     int rc;
-    memset(lk, 0, sizeof(*lk));
-    lk->cb = *cb;
-    lk->mode = mode;
-    lk->rxbuf = rxbuf;
-    lk->rxcap = rxcap;
+    lk->cb = *cb; lk->mode = mode; lk->rxbuf = rxbuf; lk->rxcap = rxcap;
+    lk->hdrGot = 0; lk->skipped = 0; lk->plugged = 0;
     rc = cpusb_open(&lk->usb);
     if (rc < 0) return rc;
-    if (cfg) sendMsg(lk, CP_OPEN, cfg, sizeof(*cfg));
-    { DWORD dpi = 160; cplink_send_file(lk, "/tmp/screen_dpi", &dpi, sizeof(dpi)); }   /* CarlinKit expects DPI after OPEN */
-    cplink_send_heartbeat(lk);
-    cplog("cplink: session opened (mode=%d, OPEN %dx%d + heartbeat sent)", (int)mode, cfg ? (int)cfg->width : 0, cfg ? (int)cfg->height : 0);
+    InterlockedExchange((LPLONG)&lk->open, 1);
+    /* heartbeats first: the greeting alone takes a quarter of a second */
+    lk->beatStop = CreateEvent(NULL, TRUE, FALSE, NULL);
+    lk->beatThread = lk->beatStop ? CreateThread(NULL, 0, beatMain, lk, 0, NULL) : NULL;
+    if (!lk->beatThread || greet(lk, cfg) < 0) {
+        cplog("cplink: greeting failed");
+        cplink_close(lk);
+        return -1;
+    }
+    cplog("cplink: greeting sent (%ux%u@%u)", (unsigned)cfg->width, (unsigned)cfg->height, (unsigned)cfg->fps);
     return 0;
+}
+
+static void setPlugged(cplink_t *lk, int on)
+{
+    LONG was = InterlockedExchange((LPLONG)&lk->plugged, on);
+    if (was != on && lk->cb.on_plugged) lk->cb.on_plugged(on, lk->mode, lk->cb.ctx);
 }
 
 void cplink_close(cplink_t *lk)
 {
+    if (lk->beatThread) {
+        SetEvent(lk->beatStop);
+        WaitForSingleObject(lk->beatThread, INFINITE);     /* bounded by the driver's write timeout */
+        CloseHandle(lk->beatThread); lk->beatThread = NULL;
+    }
+    if (lk->beatStop) { CloseHandle(lk->beatStop); lk->beatStop = NULL; }
+    EnterCriticalSection(&lk->txLock);
+    InterlockedExchange((LPLONG)&lk->open, 0);
     cpusb_close(&lk->usb);
+    LeaveCriticalSection(&lk->txLock);
+    setPlugged(lk, 0);          /* a dead cable must release the keys and the audio, like UNPLUGGED */
+}
+
+/* ---- receiving ---- */
+static void audio(cplink_t *lk, unsigned char *p, int len)
+{
+    /* rate and channels by format number */
+    static const struct { int rate, ch; } fmt[8] = {
+        { 0, 0 }, { 44100, 2 }, { 44100, 2 }, { 8000, 1 }, { 48000, 2 }, { 16000, 1 }, { 24000, 1 }, { 16000, 2 } };
+    DWORD f; int n = len - CP_AUDIO_SUBHDR;
+    if (n <= 0) return;
+    if (n == 1) { cplog("cplink: audio announcement %d", p[CP_AUDIO_SUBHDR]); return; }  /* 10/11 music, 6/7 directions, 8/9 Siri, 4/5 call: on/off */
+    if (n == 4) return;                                                                   /* volume ramp, no samples */
+    f = get32(p);
+    if (f < 1 || f > 7) { cplog("cplink: unknown audio format %u", (unsigned)f); return; }
+    if (lk->cb.on_audio) lk->cb.on_audio(p + CP_AUDIO_SUBHDR, n, fmt[f].rate, fmt[f].ch, lk->cb.ctx);
 }
 
 static void dispatch(cplink_t *lk, DWORD type, unsigned char *p, int len)
@@ -94,65 +206,84 @@ static void dispatch(cplink_t *lk, DWORD type, unsigned char *p, int len)
             lk->cb.on_video(p + CP_VIDEO_SUBHDR, len - CP_VIDEO_SUBHDR, lk->cb.ctx);
         break;
     case CP_AUDIO:
-        /* audio sub-header = decodeType(u32), volume(float), audioType(u32); map decodeType -> rate/ch.
-         * len == CP_AUDIO_SUBHDR (no PCM) is an audio-control message (start/stop) - no samples. */
-        if (len > CP_AUDIO_SUBHDR && lk->cb.on_audio) {
-            DWORD dt = *(DWORD *)p; int rate = 44100, ch = 2;
-            switch (dt) {
-            case 3: rate = 8000;  ch = 1; break;
-            case 4: rate = 48000; ch = 2; break;
-            case 5: rate = 16000; ch = 1; break;
-            case 6: rate = 24000; ch = 1; break;
-            case 7: rate = 16000; ch = 2; break;
-            default: rate = 44100; ch = 2; break;    /* 1,2 = 44100/2; verify the table live */
-            }
-            lk->cb.on_audio(p + CP_AUDIO_SUBHDR, len - CP_AUDIO_SUBHDR, rate, ch, lk->cb.ctx);
-        }
+        audio(lk, p, len);
         break;
-    case CP_PLUGGED:
-        if (lk->cb.on_plugged) lk->cb.on_plugged(1, lk->mode, lk->cb.ctx);
-        break;
+    case CP_PLUGGED: {
+        DWORD phone = len >= 4 ? get32(p) : 0;             /* 3 = CarPlay, 5 = Android Auto */
+        lk->mode = phone == 5 ? CP_MODE_ANDROIDAUTO : CP_MODE_CARPLAY;
+        cplog("cplink: PLUGGED phone type %u", (unsigned)phone);
+        setPlugged(lk, 1);
+        cplink_send_command(lk, CPCMD_KEYFRAME);
+        break; }
     case CP_UNPLUGGED:
-        if (lk->cb.on_plugged) lk->cb.on_plugged(0, lk->mode, lk->cb.ctx);
+        cplog("cplink: UNPLUGGED");
+        setPlugged(lk, 0);
         break;
-    case CP_HEARTBEAT:
-    case CP_BOXSETTINGS:
-    case CP_PHASE:
+    case CP_COMMAND:
+        cplog("cplink: dongle command %u", len >= 4 ? (unsigned)get32(p) : 0u);
+        break;
     default:
-        break;   /* TODO: box settings JSON, phase, etc. */
+        break;                                              /* phase, names, versions, now playing */
     }
+}
+
+static int goodHeader(const unsigned char *h)
+{
+    return get32(h) == CPLINK_MAGIC && get32(h + 12) == ~get32(h + 8) && get32(h + 4) <= MAX_PAYLOAD;
+}
+
+/* read exactly n payload bytes. 1 = done, <0 = dead or stuck in the middle of a message */
+static int readPayload(cplink_t *lk, unsigned char *to, int n)
+{
+    int got = 0, idle = 0;
+    while (got < n) {
+        int r = cpusb_bulk_in(&lk->usb, to + got, n - got);
+        if (r < 0) return r;
+        if (r == 0) { if (++idle >= PAYLOAD_IDLE) { cplog("cplink: message broke off at %d of %d", got, n); return -1; } continue; }
+        idle = 0; got += r;
+    }
+    return 1;
 }
 
 int cplink_pump(cplink_t *lk)
 {
-    unsigned char hdrb[16];
-    cp_hdr_t h;
-    int got = 0, rc, plen, p;
+    DWORD type; int len, r;
 
-    if (GetTickCount() - lk->lastBeat >= HEARTBEAT_MS)
-        cplink_send_heartbeat(lk);
-
-    rc = cpusb_bulk_in(&lk->usb, hdrb, sizeof(hdrb), &got);
-    if (rc < 0) return rc;
-    if (got < (int)sizeof(hdrb)) return 0;                 /* nothing / partial */
-
-    memcpy(&h, hdrb, sizeof(h));
-    if (g_ldbg < 60) { cplog("cplink: rx magic=0x%08X type=0x%02X len=%u chkOK=%d", (unsigned)h.magic, (unsigned)h.type, (unsigned)h.length, h.type_chk == (DWORD)~h.type); g_ldbg++; }
-    if (h.magic != CPLINK_MAGIC || h.type_chk != (DWORD)~h.type)
-        return 0;                                          /* TODO: byte-stream resync */
-
-    plen = (int)h.length;
-    if (plen < 0) return 0;
-    if (plen > lk->rxcap) plen = lk->rxcap;                /* clamp to the reassembly buffer */
-
-    p = 0;
-    while (p < plen) {
-        int g = 0;
-        rc = cpusb_bulk_in(&lk->usb, lk->rxbuf + p, plen - p, &g);
-        if (rc < 0) return rc;
-        if (g <= 0) break;
-        p += g;
+    while (lk->hdrGot < 16) {
+        r = cpusb_bulk_in(&lk->usb, lk->hdr + lk->hdrGot, 16 - lk->hdrGot);
+        if (r < 0) return r;
+        if (r == 0) return 0;                               /* what we have so far is kept */
+        lk->hdrGot += r;
     }
-    dispatch(lk, h.type, lk->rxbuf, p);
+    if (!goodHeader(lk->hdr)) {                             /* out of step: slide on byte by byte */
+        if (lk->skipped++ == 0) cplog("cplink: bad header %08X %08X %08X %08X, looking for the next one", (unsigned)get32(lk->hdr), (unsigned)get32(lk->hdr + 4),
+                                         (unsigned)get32(lk->hdr + 8), (unsigned)get32(lk->hdr + 12));
+        memmove(lk->hdr, lk->hdr + 1, 15);
+        lk->hdrGot = 15;
+        return 1;
+    }
+    if (lk->skipped) {
+        cplog("cplink: back in step after %d bytes", lk->skipped);
+        lk->skipped = 0;
+        if (lk->plugged) cplink_send_command(lk, CPCMD_KEYFRAME);
+    }
+    len = (int)get32(lk->hdr + 4); type = get32(lk->hdr + 8);
+    lk->hdrGot = 0;
+    if (g_ldbg < 60) { g_ldbg++; cplog("cplink: rx type=0x%02X len=%d", (unsigned)type, len); }
+
+    if (len > lk->rxcap) {                                  /* must be read anyway, or we lose our place */
+        int left = len;
+        cplog("cplink: type 0x%02X is %d bytes, too big, dropped", (unsigned)type, len);
+        while (left > 0) {
+            int n = left < lk->rxcap ? left : lk->rxcap;
+            r = readPayload(lk, lk->rxbuf, n);
+            if (r < 0) return r;
+            left -= n;
+        }
+        if (type == CP_VIDEO) cplink_send_command(lk, CPCMD_KEYFRAME);
+        return 1;
+    }
+    if (len > 0) { r = readPayload(lk, lk->rxbuf, len); if (r < 0) return r; }
+    dispatch(lk, type, lk->rxbuf, len);
     return 1;
 }

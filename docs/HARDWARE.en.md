@@ -32,7 +32,8 @@ apps (`gaia`, `jupiter`, the DMB source app, the phone app, settings, etc.).
 A full DirectShow stack is present (`quartz`), and the SoC's decoder/renderer appear as
 **"Alchemy Video Decoder"** and **"Alchemy Video Renderer"** with an **"Alchemy MPEG‑4 Demux"** for
 MP4. On this unit:
-- **MP4 (H.264) renders** through the Alchemy HW decoder/renderer.
+- **MP4 (H.264) renders** through the Alchemy HW decoder/renderer, but High profile with the 8×8
+  transform (what a CarPlay dongle sends) is not decoded.
 - **MPEG‑TS and MPEG‑1 program streams do not** (no matching demux/parser is installed).
 
 These specifics (process names, source indices, decoder names, message numbers) are properties of

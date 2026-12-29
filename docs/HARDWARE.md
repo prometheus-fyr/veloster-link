@@ -29,7 +29,7 @@
 ### 미디어 스택
 DirectShow 스택(`quartz`)이 다 있고, SoC 디코더·렌더러가 "Alchemy Video Decoder"와 "Alchemy Video
 Renderer"로, MP4용으로 "Alchemy MPEG-4 Demux"로 보입니다. 이 유닛에서는 MP4(H.264)가 Alchemy HW
-디코더·렌더러로 렌더됩니다. MPEG-TS와 MPEG-1 프로그램 스트림은 안 됩니다. 맞는 demux나 parser가 깔려
+디코더·렌더러로 렌더됩니다. 단 High 프로파일의 8×8 변환은 디코드하지 못합니다(CarPlay 동글이 보내는 형식). MPEG-TS와 MPEG-1 프로그램 스트림은 안 됩니다. 맞는 demux나 parser가 깔려
 있지 않습니다.
 
 이 값들(프로세스 이름, 소스 인덱스, 디코더 이름, 메시지 번호)은 이 펌웨어의 속성이라 다른 유닛에서는

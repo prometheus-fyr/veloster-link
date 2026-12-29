@@ -3,7 +3,7 @@
  *
  * The amp plays this only while phoenix' active audio source is our SoC/USB-media path, so cpview
  * calls grabAudio() (phoenix RELEASE_SOUND) around playback; cpaudio just streams PCM to waveOut.
- * Reopens automatically when the stream format changes.
+ * Keeps one output per stream format, so music and directions can play at the same time.
  */
 #ifndef CPAUDIO_H
 #define CPAUDIO_H

@@ -36,8 +36,9 @@ application with the `cpview` binary, and repack it. This is how the app is inst
 |----------|---------|---------|
 | `LGU_ABRAHAM` | path to `Abraham.exe` (keystream source) | `Abraham.exe` |
 | `LGU_IN` | input `upgrade.lgu` | `upgrade.lgu` |
-| `LGU_OUT` | output package | `upgrade_517_nomap.lgu` |
-| `LGU_OUT_RECOVER` | output when `CPVIEW_RECOVER=1` (stock-DMB recovery image) | `upgrade_515_recover.lgu` |
+| `LGU_OUT` | output package | `upgrade_cpview.lgu` |
+| `LGU_OUT_RECOVER` | output when `CPVIEW_RECOVER=1` (stock-DMB recovery image) | `upgrade_recover.lgu` |
+| `LGU_VERSION` | package version; must be higher than the installed one | `5.2.21`, recovery `5.2.22` |
 | `LGU_EXTRACTED` | folder of extracted firmware assets the driver reuses | `../firmware-extracted` |
 | `CPVIEW_TYPHON` | the built `cpview_typhon.exe` to install | `../app/cpview/out/cpview_typhon.exe` |
 

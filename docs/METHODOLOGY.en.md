@@ -48,11 +48,15 @@ built to stay recoverable:
 ## 4. What's left (good first tasks)
 - **In‑slot video.** Fold a `RenderFile` of a USB H.264 clip into `cpview` on SHOW and confirm the
   overlay plane shows while foreground.
-- **Dongle transport.** Drive the CarlinKit's bulk pipes from user space; carry the projection
-  protocol; push its H.264 elementary stream straight into the Alchemy video decoder (no container
-  demux — the unit has only MP4).
+- **Dongle transport.** The driver that joins the unit's USB stack (`app/cpusbd/`) is written; trying it on the unit
+  with `tools/cpusbtest` is what is left ([CPLINK](CPLINK.en.md)).
+- **Software decoder speed.** Measure the version that converts only changed blocks on the unit with `tools/cpdectest`.
 - **End‑to‑end.** Decoded video on screen + PCM via the audio source‑switch + touch sent back to the
   phone.
+
+- **Check twice.** That a device name or request exists does not make it general-purpose. Reading `UWD1:` as a general
+  USB interface was wrong, and so was reading a connected decoder graph as working decode. Judge by results: a picture,
+  bytes.
 
 ## 5. Working on this with an AI assistant
 - Point it at [`../AGENTS.md`](../AGENTS.md) and this `docs/` folder first.

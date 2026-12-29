@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""make_clips.py [OUTDIR] - makes the test clips for cpdectest and checks what is in them. Needs ffmpeg with libx264.
+
+All clips show the same 800x480 pictures (60 moving, then 30 times the last one) and differ only in the H.264 tools used:
+  c1_main.h264      Main, CABAC, no 8x8 transform   - the plain case
+  c2_high8x8.h264   High, CABAC, 8x8 transform      - what a CarPlay dongle sends; the unit's own decoder does not take it
+  c3_high4x4.h264   High, CABAC, no 8x8 transform   - the case in between
+A real capture can be added by hand as carplay.h264 (raw Annex-B). Copy the files next to cpdectest.exe."""
+import collections
+import os
+import re
+import subprocess
+import sys
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
+SRC = "testsrc2=s=800x480:r=30:d=2,tpad=stop_mode=clone:stop=30"
+COMMON = "bframes=0:slices=1:threads=1:repeat-headers=1:weightp=0:ref=1:keyint=30:min-keyint=30:scenecut=0"
+CLIPS = [  # name, profile, x264 options, profile_idc, entropy_coding_mode_flag, transform_8x8_mode_flag
+    ("c1_main", "main", "cabac=1", 77, 1, None),
+    ("c2_high8x8", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c3_high4x4", "main", "cabac=1", 100, 1, None),
+]
+
+
+def main_to_high(path):
+    """x264 writes "Main" as soon as the 8x8 transform is off. The same stream is valid High when its SPS says so: other profile number, five more fields"""
+    def sps(m):
+        raw = m.group(2).replace(b"\0\0\3", b"\0\0")
+        body = raw[4:].rstrip(b"\0")
+        bits = "".join(format(c, "08b") for c in body).rstrip("0")[:-1]             # without the stop bit
+        if bits[0] != "1":
+            sys.exit("SPS number is not 0")
+        bits = "1" + "010" + "1" + "1" + "0" + "0" + bits[1:] + "1"           # 4:2:0, 8 bit, 8 bit, no bypass, no scaling lists
+        bits += "0" * (-len(bits) % 8)
+        new = raw[:1] + bytes([100, 0]) + raw[3:4] + bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+        return m.group(1) + re.sub(rb"\x00\x00(?=[\x00-\x03])", b"\0\0\3", new)
+    d = open(path, "rb").read()
+    d = re.sub(rb"(\x00\x00\x01)(\x67.*?)(?=\x00\x00\x00\x01|\x00\x00\x01)", sps, d, flags=re.S)
+    open(path, "wb").write(d)
+
+
+def headers(path):
+    t = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-c", "copy", "-bsf:v", "trace_headers", "-f", "null", "-"],
+                       capture_output=True, text=True, errors="replace").stderr
+    r = collections.defaultdict(set)
+    for name, v in re.findall(r"\b(profile_idc|entropy_coding_mode_flag|transform_8x8_mode_flag|slice_type)\b.*= (\d+)", t):
+        r[name].add(int(v))
+    return r
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    for name, prof, opt, idc, cabac, t8 in CLIPS:
+        p = os.path.join(OUT, name + ".h264")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", SRC, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-profile:v", prof,
+                        "-level", "3.1", "-b:v", "3M", "-maxrate", "4M", "-bufsize", "2M", "-x264-params", opt + ":" + COMMON, "-f", "h264", p], check=True)
+        if name == "c3_high4x4":
+            main_to_high(p)
+        h = headers(p)
+        want = {"profile_idc": {idc}, "entropy_coding_mode_flag": {cabac}, "transform_8x8_mode_flag": set() if t8 is None else {t8}}
+        for k, v in want.items():
+            got = h[k]
+            if got != v:
+                sys.exit("%s: %s is %s, wanted %s" % (name, k, sorted(got), sorted(v)))
+        if h["slice_type"] & {1, 6}:
+            sys.exit(name + ": has B pictures")
+        n = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", p], capture_output=True, text=True).stdout.strip()
+        if n != "90":
+            sys.exit("%s: %s pictures instead of 90" % (name, n))
+        print("%-12s profile %d  cabac %d  8x8 %s  %s pictures  %d bytes" % (name, idc, cabac, "yes" if t8 else "no", n, os.path.getsize(p)))
+
+
+if __name__ == "__main__":
+    main()

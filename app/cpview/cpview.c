@@ -1,4 +1,10 @@
 /*
+ * cpview.exe v21 - boots straight into operation; the one switch left is \MD\cpview_off.txt (all stop, checked first).
+ *   There are no arm files: with the dongle in the only USB port there is no stick to put them on. The exe carries
+ *   cpdec.dll and cpusbd.dll and puts them on \Storage Card itself. The test tone is gone.
+ *   Everything below is history: where it speaks of arm files or of staying inert by default, it is out of date.
+ *
+ * --- v6 ---
  * cpview.exe v6 - READY-only announce (the real fix) + typhon slot, NO kronos patch.
  *   Ghidra/EMU (kronos-patch session) corrected the handshake: 0x08 (INITIALIZE_OK) is the
  *   FACTORY-RESET ACK, not a boot message - one unsolicited 0x08 from ANY slot makes kronos
@@ -75,7 +81,7 @@
 #include <control.h>   /* IVideoWindow / IMediaControl */
 #include "../cplink/cplink.h"   /* dongle transport (cpusb) + CarlinKit protocol, compiled INTO cpview */
 #include "../cplink/cpaudio.h"  /* waveOut PCM sink */
-#include "../cplink/cppush.h"   /* DShow H.264 push source */
+#include "../cplink/cpvideo.h"  /* dongle video: software decoder DLL or the Alchemy decoder */
 
 #define IPC_MSG        0x8096
 #define KRONOS_NAME    L"kronos"
@@ -115,93 +121,120 @@ static int    g_armed = 0;            /* citizen: 1 only after the USB-gated, ki
 static DWORD  g_pollStart = 0;
 #define POLL_TIMER_ID    3
 #define POLL_PERIOD_MS   500
-#define POLL_CAP_MS      (20u * 1000u) /* wait up to 20s for \MD + config, else stay inert */
-
-/* --- audio-path diagnostic: play a test tone via the SoC audio device while SHOWn, to prove
- *     the typhon/DMB source actually routes SoC PCM to the amp/speakers (the hidden audio risk).
- *     PlaySoundW is resolved at runtime from coredll (CE import-lib presence is uncertain). --- */
-typedef int (WINAPI *PLAYSOUNDW_T)(const WCHAR*, HMODULE, DWORD);
-static PLAYSOUNDW_T g_playSound = NULL;
-static unsigned char g_wav[18100];   /* in-memory WAV (22050Hz mono 16-bit square tone) */
-static int    g_wavLen = 0;
-static int    g_audioOn = 0;
-#define SND_ASYNC_     0x0001
-#define SND_NODEFAULT_ 0x0002
-#define SND_MEMORY_    0x0004
-#define SND_LOOP_      0x0008
 
 /* phoenix audio source-switch (RELEASE_SOUND): PostMessage(phoenix,0x8096,IPC_PHOENIX_WP,(type1<<8)|src).
  * On-unit (audiotest) the SoC waveOut reached the amp at sources 3/8/10; 3 = USB media (aaview). */
 #define IPC_PHOENIX_WP 0x00020602
 #define AUDIO_SRC      3
-#define ARM_CAP_MS     (8u * 1000u) /* wait up to this for \MD (gives the kill-file a chance) then auto-arm */
+/* No stick: start this long after launch, dongle included (the owner wants both up within 5 s). A stick has been seen to
+ * mount only 38 s after power-on: a kill file on one that slow stops the dongle link, but the USB driver is in by then. */
+#define ARM_CAP_MS     4500u
+
+/* ---- LOG. The dongle takes the only USB port, so the log starts on the internal flash, always, and is only ever added
+ * to: a boot must not wipe what the boot before it left. Once a USB stick has been there for a while (LOG_TIMER, well
+ * after start-up) the internal logs are moved to \MD\saved_*.txt - added to the end, read back, and only then deleted -
+ * and logging goes on in \MD\cpview_log.txt until the stick is pulled. --- */
+#define LOG_TIMER_ID   4
+#define LOG_PERIOD_MS  2000
+#define LOG_SETTLED    3                  /* periods in a row with \MD there */
+#define LOG_MAX        (1024 * 1024)      /* the internal file starts over beyond this */
+#define FLASH_LOG      L"\\Storage Card\\cpview_log.txt"
+static CRITICAL_SECTION g_logLock;        /* LG is called from two threads */
+static int g_logOnStick = 0;
 
 static void LG(const WCHAR *fmt, ...)
 {
-    WCHAR b[512]; DWORD n, w; va_list ap;
+    static LONG lines = 0;
+    WCHAR b[512]; DWORD w; va_list ap;
+    if (InterlockedIncrement(&lines) > 10000) return;       /* bound the file */
     va_start(ap, fmt); wvsprintf(b, fmt, ap); va_end(ap);
-    n = lstrlen(b);
+    EnterCriticalSection(&g_logLock);
     if (g_log != INVALID_HANDLE_VALUE) {
-        WriteFile(g_log, b, n * sizeof(WCHAR), &w, NULL);
+        WriteFile(g_log, b, lstrlen(b) * sizeof(WCHAR), &w, NULL);
         FlushFileBuffers(g_log);     /* write-through: survive a reboot */
+    }
+    LeaveCriticalSection(&g_logLock);
+}
+
+static void closeLog(void)
+{
+    if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log);
+    g_log = INVALID_HANDLE_VALUE;
+}
+static void openLogAt(const WCHAR *path)
+{
+    closeLog();
+    g_log = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (g_log != INVALID_HANDLE_VALUE && SetFilePointer(g_log, 0, NULL, FILE_END) > LOG_MAX) {
+        SetFilePointer(g_log, 0, NULL, FILE_BEGIN); SetEndOfFile(g_log);
     }
 }
 static void openLog(void)
 {
-    WCHAR exe[MAX_PATH], path[MAX_PATH]; int i, j, cut = -1;
-    /* prefer the USB stick (\MD) so a boot-time log survives a revert-reflash of the internal FS */
-    g_log = CreateFile(L"\\MD\\cpview_log.txt", GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (g_log != INVALID_HANDLE_VALUE) return;
-    if (GetModuleFileName(NULL, exe, MAX_PATH) > 0) {
-        for (i = 0; exe[i]; i++) if (exe[i] == L'\\') cut = i;
-        if (cut >= 0 && cut + 20 < MAX_PATH) {
-            for (j = 0; j <= cut; j++) path[j] = exe[j];
-            path[cut + 1] = 0; lstrcat(path, L"cpview_log.txt");
-            g_log = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-            if (g_log != INVALID_HANDLE_VALUE) return;
-        }
-    }
-    g_log = CreateFile(L"\\Storage Card\\cpview_log.txt", GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    InitializeCriticalSection(&g_logLock);
+    openLogAt(FLASH_LOG);
 }
 
-/* On boot, if a USB stick is mounted, move logs a previous DONGLE session left on the persistent
- * internal flash (\Storage Card) - because the dongle occupied the USB port - onto the stick as
- * saved_*.txt, then clear the internals. This is how dongle-session logs reach you. */
-static void offloadLogs(void)
+/* add src to the end of dst, read it back, then delete src. 1 = moved, 0 = nothing there, -1 = failed (src is kept, dst as before) */
+static int moveLog(const WCHAR *src, const WCHAR *dst)
 {
-    static const WCHAR *names[] = { L"cplink_log.txt", L"cpview_log.txt", NULL };
-    WCHAR src[80], dst[80]; int i;
-    if (GetFileAttributes(L"\\MD") == 0xFFFFFFFF) return;
-    for (i = 0; names[i]; i++) {
-        lstrcpy(src, L"\\Storage Card\\"); lstrcat(src, names[i]);
-        if (GetFileAttributes(src) == 0xFFFFFFFF) continue;
-        lstrcpy(dst, L"\\MD\\saved_"); lstrcat(dst, names[i]);
-        CopyFile(src, dst, FALSE);
-        DeleteFile(src);
+    static BYTE a[4096], b[4096]; HANDLE s, d; DWORD n, m, end, left; int ok = 0;
+    if (GetFileAttributes(src) == 0xFFFFFFFF) return 0;
+    s = CreateFile(src, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (s == INVALID_HANDLE_VALUE) return -1;
+    left = GetFileSize(s, NULL);
+    if (!left) { CloseHandle(s); return 0; }
+    d = CreateFile(dst, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (d != INVALID_HANDLE_VALUE) {
+        end = SetFilePointer(d, 0, NULL, FILE_END);
+        while (left && ReadFile(s, a, sizeof(a), &n, NULL) && n && WriteFile(d, a, n, &m, NULL) && m == n) left -= n;
+        if (!left && FlushFileBuffers(d)) {
+            SetFilePointer(s, 0, NULL, FILE_BEGIN); SetFilePointer(d, end, NULL, FILE_BEGIN);
+            for (;;) {
+                if (!ReadFile(s, a, sizeof(a), &n, NULL)) break;
+                if (!n) { ok = 1; break; }
+                if (!ReadFile(d, b, n, &m, NULL) || m != n || memcmp(a, b, n)) break;
+            }
+        }
+        if (!ok) { SetFilePointer(d, end, NULL, FILE_BEGIN); SetEndOfFile(d); }
+        CloseHandle(d);
     }
+    CloseHandle(s);
+    return ok && DeleteFile(src) ? 1 : -1;
+}
+
+/* every LOG_PERIOD_MS, for as long as we run: a stick may also come in later, in place of the dongle */
+static void logTimer(void)
+{
+    static const WCHAR *const from[] = { FLASH_LOG, L"\\Storage Card\\cplink_log.txt",
+        L"\\Storage Card\\System\\cpview_log.txt" };                          /* the last one: where builds up to v20 left it */
+    static const WCHAR *const to[] = { L"\\MD\\saved_cpview_log.txt", L"\\MD\\saved_cplink_log.txt",
+        L"\\MD\\saved_old_cpview_log.txt" };
+    static int there = 0, tries = 0; int i, r[3], bad = 0;
+    if (GetFileAttributes(L"\\MD") == 0xFFFFFFFF) {
+        there = tries = 0;
+        if (g_logOnStick) {
+            EnterCriticalSection(&g_logLock); openLogAt(FLASH_LOG); g_logOnStick = 0; LeaveCriticalSection(&g_logLock);
+            LG(L"log: USB stick gone, back on the internal flash\r\n");
+        }
+        return;
+    }
+    if (g_logOnStick || tries >= 10 || ++there < LOG_SETTLED) return;
+    EnterCriticalSection(&g_logLock);
+    closeLog();
+    for (i = 0; i < 3; i++) { r[i] = moveLog(from[i], to[i]); if (r[i] < 0) bad = 1; }
+    if (!bad) openLogAt(L"\\MD\\cpview_log.txt");
+    if (g_log != INVALID_HANDLE_VALUE) g_logOnStick = 1; else { openLogAt(FLASH_LOG); tries++; }
+    LeaveCriticalSection(&g_logLock);
+    LG(L"log: moved to the stick (1 = yes, 0 = nothing there, -1 = failed, kept): app %d, link %d, old %d\r\n", r[0], r[1], r[2]);
 }
 
 static void sendToKronos(unsigned int cmd);   /* fwd decl (defined after the window helpers) */
 
-/* MASTER OFF SWITCH: if \MD\cpview_off.txt (USB root) or a cpview_off.txt beside the exe exists,
- * cpview does NOTHING risky this boot (no announce, no foreground, no audio) — only a hidden
- * keep-alive window so kronos' watchdog stays satisfied. Drop this file on the USB to instantly
- * neutralize whatever we're testing. (Same timing caveat as any USB read: works once \MD is
- * mounted; the real anti-brick is the safe default below, this is the explicit kill on top.) */
-static int killFilePresent(void)
-{
-    WCHAR exe[MAX_PATH], path[MAX_PATH]; int i, j, cut = -1;
-    if (GetFileAttributes(L"\\MD\\cpview_off.txt") != 0xFFFFFFFF) return 1;
-    if (GetModuleFileName(NULL, exe, MAX_PATH) > 0) {
-        for (i = 0; exe[i]; i++) if (exe[i] == L'\\') cut = i;
-        if (cut >= 0 && cut + 20 < MAX_PATH) {
-            for (j = 0; j <= cut; j++) path[j] = exe[j];
-            path[cut + 1] = 0; lstrcat(path, L"cpview_off.txt");
-            if (GetFileAttributes(path) != 0xFFFFFFFF) return 1;
-        }
-    }
-    return 0;
-}
+/* MASTER OFF SWITCH, the only one: \MD\cpview_off.txt (root of the USB stick). With it cpview does nothing this
+ * boot: no announce, no foreground, no audio, no USB driver, no dongle - only a hidden keep-alive window so
+ * kronos' watchdog stays satisfied. */
+static int killFilePresent(void) { return GetFileAttributes(L"\\MD\\cpview_off.txt") != 0xFFFFFFFF; }
 
 /* boot announce (app->kronos, unsolicited): kronos launches us then waits for the app to
  * drive InitializeOk->Ready (KRONOS_FINDINGS 2.2). Without it kronos never folds typhon into
@@ -217,50 +250,9 @@ static void announceBoot(void)
     sendToKronos(ACK_READY);
 }
 
-/* build an in-memory WAV: 22050 Hz mono 16-bit square wave, 735 Hz (30 samples/period -> clean
- * loop), ~0.4 s. No float/math lib needed. All header offsets are naturally aligned (MIPS-safe). */
-static void buildTone(void)
-{
-    const int sr = 22050, samples = 9000, data = samples * 2;
-    const short amp = 8000;
-    unsigned char *b = g_wav; int i;
-    b[0]='R';b[1]='I';b[2]='F';b[3]='F';           *(DWORD*)(b+4)  = (DWORD)(36 + data);
-    b[8]='W';b[9]='A';b[10]='V';b[11]='E';
-    b[12]='f';b[13]='m';b[14]='t';b[15]=' ';       *(DWORD*)(b+16) = 16;
-    *(WORD*)(b+20)=1; *(WORD*)(b+22)=1;            *(DWORD*)(b+24) = (DWORD)sr;
-    *(DWORD*)(b+28)=(DWORD)(sr*2); *(WORD*)(b+32)=2; *(WORD*)(b+34)=16;
-    b[36]='d';b[37]='a';b[38]='t';b[39]='a';       *(DWORD*)(b+40) = (DWORD)data;
-    for (i = 0; i < samples; i++)
-        *(short*)(b + 44 + i*2) = ((i % 30) < 15) ? amp : (short)-amp;
-    g_wavLen = 44 + data;
-}
-static void loadAudio(void)
-{
-    HMODULE c = GetModuleHandle(L"coredll.dll");
-    if (!c) c = LoadLibrary(L"coredll.dll");
-    if (c) {
-        g_playSound = (PLAYSOUNDW_T)GetProcAddress(c, L"PlaySoundW");
-        if (!g_playSound) g_playSound = (PLAYSOUNDW_T)GetProcAddress(c, L"PlaySound");
-    }
-    LG(L"  audio: PlaySound %s, wav=%d bytes\r\n", g_playSound ? L"resolved" : L"NOT FOUND", g_wavLen);
-}
-static void audioStart(void)
-{
-    if (g_passive || !g_playSound || g_audioOn) return;
-    g_playSound((const WCHAR*)g_wav, NULL, SND_MEMORY_|SND_ASYNC_|SND_LOOP_|SND_NODEFAULT_);
-    g_audioOn = 1;
-    LG(L"  audio: test tone STARTED (SoC out; audible only if amp is on our source)\r\n");
-}
-static void audioStop(void)
-{
-    if (!g_playSound || !g_audioOn) return;
-    g_playSound(NULL, NULL, 0);
-    g_audioOn = 0;
-    LG(L"  audio: test tone stopped\r\n");
-}
-
+static cplink_t g_lk;                 /* the dongle link; .plugged = a phone session is live */
 /* Ask phoenix (the MICOM audio bridge) to make our SoC waveOut the active amp source so our PCM
- * (the test tone now; the dongle's audio later) is audible. Screen and audio source are DECOUPLED,
+ * (the dongle's audio) is audible. Screen and audio source are DECOUPLED,
  * so this - not window visibility - is what makes sound play. We assert it on SHOW/return only, and
  * never while hidden, so an app that legitimately takes audio (radio/USB/phone) is not fought. */
 static HWND findPhoenix(void)
@@ -309,7 +301,7 @@ static const WCHAR *videoClip(void)
 static void videoStart(HWND h)
 {
     const WCHAR *clip; HRESULT hr; int cx, cy;
-    if (g_passive || g_videoOn) return;
+    if (g_passive || g_videoOn || g_lk.plugged) return;
     clip = videoClip();
     if (!clip) return;                        /* no clip on USB -> skip (default behaviour, no COM) */
     if (!g_comInit) { hr = CoInitializeEx(NULL, COINIT_MULTITHREADED); g_comInit = 1; LG(L"  video: CoInit hr=0x%08X\r\n", (DWORD)hr); }
@@ -341,26 +333,23 @@ static void videoStop(void)
     LG(L"  video: stopped\r\n");
 }
 
-/* --- DONGLE LINK (req5) integrated INTO cpview: cpusb+cplink are compiled in; a background thread
- *     opens the CarlinKit over UWD and pumps frames to these callbacks. GATED by \MD\cpview_dongle.txt
- *     so a normal boot never touches USB/UWD. on_video -> (TODO) DShow push source feeding the Alchemy
- *     decoder; on_audio -> (TODO) waveOut streaming - the first jobs once the dongle is live. --- */
-static cplink_t      g_lk;
+/* --- DONGLE LINK (req5) integrated INTO cpview: a background thread opens the dongle and pumps its
+ *     messages to these callbacks. It starts only after arming (kill-file checked first). As long as
+ *     the USB driver (CPD1:, see cpusb.h) is missing it finds nothing and just tries again. --- */
 static int           g_linkOn = 0;
-static HWND          g_hwnd = NULL;       /* cpview main window; the dongle video renders as its child */
-static int           g_pushStarted = 0;
+static int           g_noVideo = 0;
+static int           g_stopped = 0;     /* kill file seen while running */
+static HWND          g_hwnd = NULL;       /* cpview main window; the dongle video is drawn on it */
 static int           g_wasShown = 0;    /* was cpview foreground before reverse gear? (RGEAR restore) */
 static HANDLE        g_cpEvt = NULL;     /* "cp_vlink" named event; the kronos ISV hook reads it to gate key interception */
 static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
+#define WM_SESSION   (WM_APP + 0x21)     /* link thread -> window: wp = 1 session live, 0 = over */
 
+static void needKey(void) { cplink_send_command(&g_lk, CPCMD_KEYFRAME); }
 static void cb_video(const unsigned char *d, int n, void *c)
 {
     (void)c;
-    if (!g_pushStarted) {
-        if (cppush_start(g_hwnd, 800, 480) == 0) { g_pushStarted = 1; LG(L"  link: video graph up (push -> Alchemy decoder -> renderer)\r\n"); }
-        else return;
-    }
-    cppush_frame(d, n);                   /* H.264 access unit -> decoder */
+    cpvideo_frame(d, n);                  /* queued; decoded and drawn on cpvideo's own thread */
 }
 static void cb_audio(const unsigned char *d, int n, int rate, int ch, void *c)
 {
@@ -371,37 +360,85 @@ static void cb_plugged(int on, cp_mode_t m, void *c)
 {
     (void)c;
     LG(L"  link: %s mode=%d\r\n", on ? L"PLUGGED" : L"UNPLUGGED", (int)m);
-    if (on) { if (g_cpEvt) SetEvent(g_cpEvt); grabAudio(); }    /* session live -> hook intercepts keys; route amp */
-    else { if (g_cpEvt) ResetEvent(g_cpEvt); cppush_stop(); g_pushStarted = 0; cpaudio_close(); }
+    if (g_cpEvt) { if (on) SetEvent(g_cpEvt); else ResetEvent(g_cpEvt); }   /* session live -> hook intercepts keys */
+    if (!on) { cpvideo_reset(); cpaudio_close(); }
+    PostMessage(g_hwnd, WM_SESSION, on, 0);       /* tone, amp and standby page belong to the window's thread */
 }
 static DWORD WINAPI linkThread(LPVOID p)
 {
     cplink_cb_t cb; cp_open_t cfg;
     (void)p;
-    CoInitializeEx(NULL, COINIT_MULTITHREADED);   /* this thread builds the DShow graph */
     cb.on_video = cb_video; cb.on_audio = cb_audio; cb.on_plugged = cb_plugged; cb.ctx = NULL;
     memset(&cfg, 0, sizeof(cfg));
     cfg.width = 800; cfg.height = 480; cfg.fps = 30;
     cfg.format = 5; cfg.packetMax = 49152; cfg.iBoxVersion = 2; cfg.phoneWorkMode = 2;
-    for (;;) {                                    /* retry / hotplug: keep trying to open the dongle */
+    while (!killFilePresent()) {                  /* retry / hotplug: keep trying to open the dongle */
         if (cplink_open(&g_lk, &cb, CP_MODE_CARPLAY, &cfg, g_rx, sizeof(g_rx)) == 0) {
             LG(L"  link: dongle OPEN ok\r\n");
             for (;;) {
                 int r = cplink_pump(&g_lk);
                 if (r < 0) { LG(L"  link: pump err %d\r\n", r); break; }
-                if (r == 0) Sleep(5);
             }
-            cplink_close(&g_lk);
-            cppush_stop(); g_pushStarted = 0; cpaudio_close();
+            cplink_close(&g_lk);                  /* reports UNPLUGGED if a session was live */
         }
-        Sleep(3000);
+        Sleep(500);
     }
-    /* unreachable */
+    g_stopped = 1; LG(L"  link: KILL FILE appeared -> dongle link stopped until the next boot\r\n");
+    InvalidateRect(g_hwnd, NULL, TRUE);
+    return 0;
 }
+/* The dongle sits in the only USB port, so the decoder and the USB driver must live on the internal flash. This exe
+ * carries both and brings the files there up to date. Written under another name first, so that pulling the power in
+ * between cannot leave half a DLL behind. */
+#ifdef CPVIEW_DEFAULT_TYPHON
+extern const DWORD g_hookDll[], g_hookDll_len;
+extern const DWORD g_cpdecDll[], g_cpdecDll_len, g_cpusbdDll[], g_cpusbdDll_len;       /* out\dlls.c */
+static int sameAs(const WCHAR *path, const BYTE *d, DWORD len)
+{
+    static BYTE b[4096]; DWORD at = 0, n = 0; int same = 0;
+    HANDLE f = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (GetFileSize(f, NULL) == len) {
+        while (at < len && ReadFile(f, b, sizeof(b), &n, NULL) && n && n <= len - at && !memcmp(b, d + at, n)) at += n;
+        same = at == len;
+    }
+    CloseHandle(f);
+    return same;
+}
+static void install(const WCHAR *name, const DWORD *data, DWORD len)
+{
+    const BYTE *d = (const BYTE *)data; WCHAR dst[64], tmp[64]; HANDLE f; DWORD n = 0; BOOL ok;
+    if (!len) { LG(L"  %s: not in this build\r\n", name); return; }
+    lstrcpy(dst, L"\\Storage Card\\"); lstrcat(dst, name);
+    lstrcpy(tmp, dst); lstrcat(tmp, L".new");
+    if (sameAs(dst, d, len)) return;
+    f = CreateFile(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok = f != INVALID_HANDLE_VALUE;
+    if (ok) { ok = WriteFile(f, d, len, &n, NULL) && n == len && FlushFileBuffers(f); CloseHandle(f); }
+    ok = ok && sameAs(tmp, d, len);
+    if (ok) { DeleteFile(dst); ok = MoveFile(tmp, dst); }
+    if (!ok) DeleteFile(tmp);
+    LG(L"  %s -> \\Storage Card: %s\r\n", name, ok ? L"installed" : L"FAILED (in use?)");
+}
+static void installDlls(void)
+{
+    install(L"cpdec.dll", g_cpdecDll, g_cpdecDll_len);
+    install(L"cpusbd.dll", g_cpusbdDll, g_cpusbdDll_len);
+    /* The key hook runs inside kronos, which loads it at boot whenever it is there ("ISV On" only decides whether
+     * ISVAgentKronos.exe is started). So an old one is in use now, and replacing it may fail: then it stays. */
+    CreateDirectory(L"\\Storage Card\\ISV", NULL);
+    install(L"ISV\\MatMessage.dll", g_hookDll, g_hookDll_len);
+}
+#else
+static void installDlls(void) {}
+#endif
+
 static void startLink(void)
 {
     HANDLE t;
-    if (g_linkOn || g_passive) return;
+    if (g_linkOn || g_passive || g_killed) return;
+    installDlls();
+    if (cpvideo_init(g_hwnd, 800, 480, needKey) != 0) { g_noVideo = 1; LG(L"  link: NO VIDEO - cpdec.dll missing or no memory (see cplink_log.txt); sound still works\r\n"); }
     /* Plug-and-play: start the link thread always. It connects when a CarlinKit dongle is present and
      * idles (retry every 3 s) when it is not - no USB file, no reflash needed to use the dongle. */
     t = CreateThread(NULL, 0, linkThread, NULL, 0, NULL);
@@ -476,6 +513,27 @@ static const WCHAR *srcName(unsigned int s)
     }
 }
 
+/* window first, then the picture: the reverse camera must not wait for a decoder */
+static void screenOff(HWND h) { ShowWindow(h, SW_HIDE); cpvideo_show(0); videoStop(); }
+static void screenOn(HWND h)  { ShowWindow(h, SW_SHOW); cpvideo_show(1); }
+
+/* finger on the window -> dongle. 1 = the session took it */
+static int touch(HWND h, int action, LPARAM lp)
+{
+    static int down = 0; static DWORD last = 0;
+    RECT rc; int x = (short)LOWORD(lp), y = (short)HIWORD(lp); DWORD now = GetTickCount();
+    if (!g_lk.plugged) { down = 0; return 0; }
+    if (action == CP_TOUCH_DOWN) { down = 1; SetCapture(h); }
+    else if (!down) return 1;
+    else if (action == CP_TOUCH_UP) { down = 0; ReleaseCapture(); }
+    else if (now - last < 15) return 1;          /* no more than the dongle can use */
+    last = now;
+    GetClientRect(h, &rc);
+    if (rc.right > 0 && rc.bottom > 0)
+        cplink_send_touch(&g_lk, action, x * 10000 / rc.right, y * 10000 / rc.bottom);
+    return 1;
+}
+
 static void onKronosCmd(HWND h, unsigned int cmd)
 {
     if (g_passive) return;             /* passive: never act, only the log above */
@@ -485,14 +543,14 @@ static void onKronosCmd(HWND h, unsigned int cmd)
      * it playing across HIDE/DISPLAY_OFF/RGEAR (nav, settings, reverse) so CarPlay/AA music does not
      * stop. Do NOT re-grab while hidden -> a source that legitimately takes audio (radio/USB/phone)
      * is not fought; returning to our screen (SHOW) re-grabs. Only SLEEP/DESTROY stop the audio. */
-    case CMD_SHOW:                 ShowWindow(h, SW_SHOW); raiseSelf(h); audioStart(); grabAudio(); sendToKronos(ACK_SHOW_OK); break;
-    case CMD_HIDE:                 ShowWindow(h, SW_HIDE); sendToKronos(ACK_HIDE_OK); break;               /* keep audio playing */
-    case CMD_DISPLAY_ON_SOUND_ON:  ShowWindow(h, SW_SHOW); audioStart(); grabAudio(); sendToKronos(ACK_DISPLAY_ON_OK); break;
-    case CMD_DISPLAY_OFF_SOUND_ON: ShowWindow(h, SW_HIDE); sendToKronos(ACK_DISPLAY_OFF_OK); break;        /* keep audio playing */
-    case CMD_RGEAR_ON:             g_wasShown = IsWindowVisible(h); ShowWindow(h, SW_HIDE); break;          /* remember foreground state; keep audio */
-    case CMD_RGEAR_OFF:            if (g_wasShown) { ShowWindow(h, SW_SHOW); raiseSelf(h); grabAudio(); } break;  /* restore ONLY if we owned the screen before reverse */
-    case CMD_SLEEP_MODE:           audioStop(); sendToKronos(ACK_SLEEP_MODE_CONFIRM); break;
-    case CMD_SELF_DESTROY:         audioStop(); PostQuitMessage(0); break;
+    case CMD_SHOW:                 screenOn(h); raiseSelf(h); grabAudio(); sendToKronos(ACK_SHOW_OK); videoStart(h); break;
+    case CMD_HIDE:                 g_wasShown = 0; screenOff(h); sendToKronos(ACK_HIDE_OK); break;          /* keep audio playing */
+    case CMD_DISPLAY_ON_SOUND_ON:  screenOn(h); grabAudio(); sendToKronos(ACK_DISPLAY_ON_OK); videoStart(h); break;
+    case CMD_DISPLAY_OFF_SOUND_ON: screenOff(h); sendToKronos(ACK_DISPLAY_OFF_OK); break;                   /* keep audio playing */
+    case CMD_RGEAR_ON:             if (IsWindowVisible(h)) g_wasShown = 1; screenOff(h); break;             /* remember foreground state; keep audio */
+    case CMD_RGEAR_OFF:            if (g_wasShown) { g_wasShown = 0; screenOn(h); raiseSelf(h); grabAudio(); videoStart(h); } break;  /* restore ONLY if we owned the screen before reverse */
+    case CMD_SLEEP_MODE:           screenOff(h); sendToKronos(ACK_SLEEP_MODE_CONFIRM); break;
+    case CMD_SELF_DESTROY:         PostQuitMessage(0); break;
     default:                       break;
     }
 }
@@ -501,6 +559,7 @@ static void paint(HWND h)
 {
     PAINTSTRUCT ps; HDC dc; RECT rc, r; HBRUSH b;
     dc = BeginPaint(h, &ps);
+    if (cpvideo_paint(dc)) { EndPaint(h, &ps); return; }
     GetClientRect(h, &rc);
     b = CreateSolidBrush(RGB(0, 0, 0)); FillRect(dc, &rc, b); DeleteObject(b);
     SetBkMode(dc, TRANSPARENT);
@@ -509,12 +568,7 @@ static void paint(HWND h)
     DrawText(dc, L"CarPlay / Android Auto", -1, &r, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
     SetTextColor(dc, RGB(160, 200, 255));
     r = rc; r.top = rc.bottom / 2 + 20;
-    DrawText(dc, L"Connect the dongle - waiting...", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
-    if (!g_passive) {
-        SetTextColor(dc, RGB(120, 160, 120));
-        r = rc; r.top = rc.bottom - 40; r.bottom = rc.bottom - 10;
-        DrawText(dc, L"[diag] key-log on - audio tone on SHOW", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
-    }
+    DrawText(dc, g_stopped ? L"Stopped by cpview_off.txt - restart without it" : g_noVideo ? L"cpdec.dll is missing - no picture possible" : g_lk.plugged ? L"Phone connected - waiting for the picture..." : L"Connect the dongle - waiting...", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
     EndPaint(h, &ps);
 }
 
@@ -542,20 +596,24 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_PAINT:              paint(h); return 0;
     case WM_TIMER:
         if (wp == 1) { LG(L"auto-exit timer\r\n"); PostQuitMessage(0); return 0; }
+        if (wp == LOG_TIMER_ID) { logTimer(); return 0; }
         if (wp == POLL_TIMER_ID) {
             /* AUTO-ARM by default, kill-file FIRST (v8: no arm file - boot straight into operation).
              * A \MD\cpview_off.txt still forces inert. Wait for \MD to mount (so the kill file is
              * really checkable) or a short cap, then announce. Window is up (hidden keep-alive). */
+            static int seen = 0;            /* \MD has been there for a whole period: its files can be trusted */
+            int md = GetFileAttributes(L"\\MD") != 0xFFFFFFFF;
             if (killFilePresent()) {
                 g_killed = 1; KillTimer(h, POLL_TIMER_ID);
                 LG(L"KILL FILE (\\MD\\cpview_off.txt) present -> staying INERT (behave like stock).\r\n");
                 return 0;
             }
-            if (GetFileAttributes(L"\\MD") != 0xFFFFFFFF || GetTickCount() - g_pollStart >= ARM_CAP_MS) {
+            if ((md && seen++) || GetTickCount() - g_pollStart >= ARM_CAP_MS) {
                 KillTimer(h, POLL_TIMER_ID);
                 g_armed = 1;
                 LG(L"ARMED (auto; kill-file absent) -> slot \"%s\" idx=%d. announcing READY.\r\n", g_slotName, g_slotIdx);
                 announceBoot();
+                startLink();
                 g_announceStart = GetTickCount();
                 SetTimer(h, ANNOUNCE_TIMER_ID, ANNOUNCE_PERIOD_MS, NULL);
             }
@@ -574,8 +632,17 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         }
         return 0;
-    case WM_LBUTTONDOWN:        LG(L"tap -> re-raise\r\n"); raiseSelf(h); return 0;
-    case WM_LBUTTONDBLCLK:      LG(L"double-tap -> exit\r\n"); PostQuitMessage(0); return 0;
+    case WM_LBUTTONDOWN:        if (touch(h, CP_TOUCH_DOWN, lp)) return 0; LG(L"tap -> re-raise\r\n"); raiseSelf(h); return 0;
+    case WM_MOUSEMOVE:          touch(h, CP_TOUCH_MOVE, lp); return 0;
+    case WM_LBUTTONUP:          touch(h, CP_TOUCH_UP, lp); return 0;
+    case WM_LBUTTONDBLCLK:      /* a slot app must not end itself: only the Explorer-run variant does */
+        if (g_passive) { LG(L"double-tap -> exit\r\n"); PostQuitMessage(0); }
+        else touch(h, CP_TOUCH_DOWN, lp);
+        return 0;
+    case WM_SESSION:
+        if (wp) { videoStop(); if (IsWindowVisible(h)) grabAudio(); }
+        InvalidateRect(h, NULL, TRUE);
+        return 0;
     case WM_ACTIVATE:           LG(L"WM_ACTIVATE active=0x%04X\r\n", (DWORD)(wp & 0xFFFF)); break;
     case WM_KILLFOCUS:          LG(L"WM_KILLFOCUS\r\n"); break;
     /* capture any hard-key / SWC / rotary that arrives as a real Windows key message (the other
@@ -597,18 +664,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         case 323: case 332: cpcmd = CPCMD_SIRI; break;/* voice end / long-press variant -> Siri toggle (verify) */
         case 309: cpcmd = CPCMD_KEY_CALL;    break;   /* call       (order-matched; verify on the live CarPlay run) */
         case 308: cpcmd = CPCMD_KEY_ENDCALL; break;   /* call end   */
-        case 301: cpcmd = CPCMD_KEY_NEXT;    break;   /* SWC track next */
-        case 302: cpcmd = CPCMD_KEY_PREV;    break;   /* SWC track prev */
+        case 301: cpcmd = CPCMD_KEY_PREV;    break;   /* SWC track prev (captured on-unit: prev/next = 301/302) */
+        case 302: cpcmd = CPCMD_KEY_NEXT;    break;   /* SWC track next */
         default:  break;                              /* volume/other = not forwarded (MICOM handles volume) */
         }
-        LG(L"[+%6ums] hardkey code=%u -> cpcmd=%u%s\r\n", GetTickCount() - g_t0, (DWORD)wp, cpcmd, (cpcmd && g_linkOn) ? L" sent" : L"");
-        if (cpcmd && g_linkOn) cplink_send_command(&g_lk, cpcmd);
+        LG(L"[+%6ums] hardkey code=%u -> cpcmd=%u%s\r\n", GetTickCount() - g_t0, (DWORD)wp, cpcmd, (cpcmd && g_lk.plugged) ? L" sent" : L"");
+        if (cpcmd && g_lk.plugged) cplink_send_command(&g_lk, cpcmd);
         return 0; }
     default:
         /* log EVERY other message (a hard key might arrive as a custom/standard window message,
          * not only WM_KEYDOWN) minus high-frequency noise, so the button-press census is complete. */
         switch (m) {
-        case WM_SETCURSOR: case WM_MOUSEMOVE: case WM_ERASEBKGND:
+        case WM_SETCURSOR: case WM_ERASEBKGND:
             break;
         default:
             LG(L"[+%6ums] msg 0x%04X wp=0x%08X lp=0x%08X\r\n", GetTickCount()-g_t0, m, (DWORD)wp, (DWORD)lp);
@@ -624,14 +691,12 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     WNDCLASS wc; HWND h; MSG msg; int cx, cy; SYSTEMTIME st;
     (void)hp; (void)cmd; (void)show;
 
+    cplink_init(&g_lk);      /* the window's thread may ask it things from the first message on */
     openLog();
     g_t0 = GetTickCount();
-    offloadLogs();           /* move a prior dongle session's \Storage Card logs onto the USB stick */
     readSlotConfig();
-    buildTone();
-    loadAudio();
     GetLocalTime(&st);
-    LG(L"cpview v8 (auto-arm, bg audio, in-slot video, dongle link) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
+    LG(L"\r\n======== cpview v21 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
        g_passive ? L"DEV/PASSIVE(no kronos)" : L"CITIZEN(auto-arm, kill-file first)", g_slotName, g_slotIdx);
 
@@ -655,6 +720,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     h = CreateWindowEx(WS_EX_TOPMOST, g_slotName, g_slotName,
                        WS_POPUP | (g_passive ? WS_VISIBLE : 0), 0, 0, cx, cy, NULL, NULL, hi, NULL);
     if (!h) { LG(L"CreateWindow failed %u\r\n", GetLastError()); if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log); return 1; }
+    SetTimer(h, LOG_TIMER_ID, LOG_PERIOD_MS, NULL);
     g_hwnd = h;                            /* dongle video renders as a child of this window */
     g_cpEvt = CreateEvent(NULL, TRUE, FALSE, L"cp_vlink");   /* manual-reset; signalled while a CarPlay/AA session is live */
 

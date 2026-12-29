@@ -7,7 +7,11 @@
  * The integrator supplies callbacks: video frames (H.264 ES) go to the DShow push source feeding the
  * Alchemy decoder; audio (PCM) goes to waveOut (with the phoenix source grab); plug events drive the
  * cpview standby/active UI. Hard keys (from the ISV hook) and touch are sent back with send_command /
- * send_touch.  >>> Message sub-layouts marked TODO are confirmed against the live dongle. <<<
+ * send_touch.
+ *
+ * Message order, timing and the audio announcements follow what node-CarPlay does and what
+ * cluth17/window-ce-mips-carplay-starter (docs/CARPLAY.md, carplay/cpproto.c) observed with a real
+ * CPC200-CCPA, firmware 2025.10.15. The code is our own; NOT yet verified with our own dongle.
  */
 #ifndef CPLINK_H
 #define CPLINK_H
@@ -63,6 +67,7 @@ typedef struct {
 #define CPCMD_REQUEST_UI   3      /* bring the projection UI to front */
 #define CPCMD_SIRI         5
 #define CPCMD_MIC          7
+#define CPCMD_KEYFRAME     12     /* ask for a picture that stands on its own (IDR) */
 #define CPCMD_BOX_MIC      15
 #define CPCMD_NIGHT_ON     16
 #define CPCMD_NIGHT_OFF    17
@@ -70,13 +75,15 @@ typedef struct {
 #define CPCMD_AUDIO_OFF    23
 #define CPCMD_WIFI_24G     24
 #define CPCMD_WIFI_5G      25
-/* media/call keys: codes vary by firmware - CONFIRM against the dongle before relying on them. */
 #define CPCMD_KEY_PLAY     201
 #define CPCMD_KEY_PAUSE    202
 #define CPCMD_KEY_NEXT     204
 #define CPCMD_KEY_PREV     205
-#define CPCMD_KEY_CALL     206
-#define CPCMD_KEY_ENDCALL  207
+#define CPCMD_KEY_CALL     300    /* answer */
+#define CPCMD_KEY_ENDCALL  301    /* hang up / decline */
+#define CPCMD_WIFI_ON      1000
+#define CPCMD_CONNECT      1002   /* connect to the last phone */
+#define CPCMD_PAIR         1012   /* open for pairing */
 
 typedef struct {
     void (*on_video)(const unsigned char *h264, int len, void *ctx);
@@ -89,21 +96,31 @@ typedef struct {
     cpusb_t      usb;
     cplink_cb_t  cb;
     cp_mode_t    mode;
-    DWORD        lastBeat;
-    unsigned char *rxbuf;   /* reassembly buffer */
+    volatile LONG open;       /* pipe is up: sends are allowed */
+    volatile LONG plugged;    /* a phone session is live */
+    CRITICAL_SECTION txLock;  /* UI, link and heartbeat threads all send */
+    HANDLE       beatThread, beatStop;
+    unsigned char hdr[16];    /* header being collected (survives a read timeout) */
+    int          hdrGot;
+    unsigned char *rxbuf;     /* payload buffer */
     int          rxcap;
+    int          skipped;     /* bytes thrown away while looking for a header */
 } cplink_t;
 
-/* open the dongle, send OPEN with cfg; returns 0 on success. rxbuf/rxcap must be provided by caller. */
+/* once, before any other call and before other threads may send */
+void cplink_init(cplink_t *lk);
+
+/* open the pipe, start the heartbeat thread and send the greeting. 0 = ok. */
 int  cplink_open(cplink_t *lk, const cplink_cb_t *cb, cp_mode_t mode, const cp_open_t *cfg,
                  unsigned char *rxbuf, int rxcap);
-void cplink_close(cplink_t *lk);
+void cplink_close(cplink_t *lk);          /* reports on_plugged(0) if a session was live */
 
-/* read and dispatch one message (call repeatedly from the link thread). returns 1 if a message was
- * handled, 0 if none, <0 on error. Also sends the periodic heartbeat. */
+/* read and dispatch one message (call repeatedly from the link thread). 1 = handled, 0 = nothing
+ * arrived, <0 = the pipe is dead: close and reopen. */
 int  cplink_pump(cplink_t *lk);
 
-int  cplink_send_touch(cplink_t *lk, int action, int x, int y);
+/* Safe from any thread at any time; -1 when the link is down. */
+int  cplink_send_touch(cplink_t *lk, int action, int x, int y);      /* x, y: 0..10000 */
 int  cplink_send_command(cplink_t *lk, DWORD value);
 int  cplink_send_heartbeat(cplink_t *lk);
 int  cplink_send_file(cplink_t *lk, const char *name, const void *data, int len);  /* CP_SENDFILE */
