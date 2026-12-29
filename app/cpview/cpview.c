@@ -349,6 +349,7 @@ static cplink_t      g_lk;
 static int           g_linkOn = 0;
 static HWND          g_hwnd = NULL;       /* cpview main window; the dongle video renders as its child */
 static int           g_pushStarted = 0;
+static int           g_wasShown = 0;    /* was cpview foreground before reverse gear? (RGEAR restore) */
 static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
 
 static void cb_video(const unsigned char *d, int n, void *c)
@@ -487,8 +488,8 @@ static void onKronosCmd(HWND h, unsigned int cmd)
     case CMD_HIDE:                 ShowWindow(h, SW_HIDE); sendToKronos(ACK_HIDE_OK); break;               /* keep audio playing */
     case CMD_DISPLAY_ON_SOUND_ON:  ShowWindow(h, SW_SHOW); audioStart(); grabAudio(); sendToKronos(ACK_DISPLAY_ON_OK); break;
     case CMD_DISPLAY_OFF_SOUND_ON: ShowWindow(h, SW_HIDE); sendToKronos(ACK_DISPLAY_OFF_OK); break;        /* keep audio playing */
-    case CMD_RGEAR_ON:             ShowWindow(h, SW_HIDE); break;                                          /* reverse cam: screen only, keep audio */
-    case CMD_RGEAR_OFF:            ShowWindow(h, SW_SHOW); raiseSelf(h); grabAudio(); break;
+    case CMD_RGEAR_ON:             g_wasShown = IsWindowVisible(h); ShowWindow(h, SW_HIDE); break;          /* remember foreground state; keep audio */
+    case CMD_RGEAR_OFF:            if (g_wasShown) { ShowWindow(h, SW_SHOW); raiseSelf(h); grabAudio(); } break;  /* restore ONLY if we owned the screen before reverse */
     case CMD_SLEEP_MODE:           audioStop(); sendToKronos(ACK_SLEEP_MODE_CONFIRM); break;
     case CMD_SELF_DESTROY:         audioStop(); PostQuitMessage(0); break;
     default:                       break;
@@ -588,6 +589,20 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         COPYDATASTRUCT *c = (COPYDATASTRUCT *)lp;
         LG(L"WM_COPYDATA from=0x%08X dwData=0x%08X cb=%u\r\n", (DWORD)wp, c ? (DWORD)c->dwData : 0, c ? c->cbData : 0);
         return 1; }
+    case (WM_APP + 0x20): {   /* ISV hook (MatMessage.dll) forwarded a hard key; wp = remocon code (raw+300) */
+        DWORD cpcmd = 0;
+        switch ((DWORD)wp) {
+        case 307: cpcmd = CPCMD_SIRI;        break;   /* voice assistant trigger (CONFIRMED on-unit) */
+        case 323: case 332: cpcmd = CPCMD_SIRI; break;/* voice end / long-press variant -> Siri toggle (verify) */
+        case 309: cpcmd = CPCMD_KEY_CALL;    break;   /* call       (order-matched; verify on the live CarPlay run) */
+        case 308: cpcmd = CPCMD_KEY_ENDCALL; break;   /* call end   */
+        case 301: cpcmd = CPCMD_KEY_NEXT;    break;   /* SWC track next */
+        case 302: cpcmd = CPCMD_KEY_PREV;    break;   /* SWC track prev */
+        default:  break;                              /* volume/other = not forwarded (MICOM handles volume) */
+        }
+        LG(L"[+%6ums] hardkey code=%u -> cpcmd=%u%s\r\n", GetTickCount() - g_t0, (DWORD)wp, cpcmd, (cpcmd && g_linkOn) ? L" sent" : L"");
+        if (cpcmd && g_linkOn) cplink_send_command(&g_lk, cpcmd);
+        return 0; }
     default:
         /* log EVERY other message (a hard key might arrive as a custom/standard window message,
          * not only WM_KEYDOWN) minus high-frequency noise, so the button-press census is complete. */
