@@ -11,7 +11,7 @@
  * To TAKE the keys for cpview, a load-time thread subclasses kronos' own IPC window (the window titled
  * "kronos" that apps post 0x8096 to - we run INSIDE kronos, so we can). Then:
  *   - phoenix REMOCON (0x6e): logged ALWAYS (keymap capture). When a CarPlay/AA SESSION is live
- *     (dongle+phone; cpview signals the named event "cp_carplay") the key is taken REGARDLESS of
+ *     (dongle+phone; cpview signals the named event "cp_vlink") the key is taken REGARDLESS of
  *     whether cpview is on screen: phone/voice keys always go to CarPlay (forward + swallow so LG
  *     voice-reco / MODE / native phone never fire); media (track) keys go to CarPlay too UNLESS the
  *     car Bluetooth is actively playing (hyperion 0x50-0x53) - then they fall through so BT keeps its
@@ -84,12 +84,12 @@ static HWND cpview(void)
 }
 
 static int    g_btPlaying = 0;   /* car Bluetooth A2DP currently playing (from hyperion 0x50-0x53) */
-static HANDLE g_cpEvt = NULL;    /* "cp_carplay": cpview sets it while a CarPlay/AA session is live */
+static HANDLE g_cpEvt = NULL;    /* "cp_vlink": cpview sets it while a CarPlay/AA session is live */
 
 /* a CarPlay/AA session is live (dongle + phone connected) - cpview signals this named event. */
 static int cpSessionActive(void)
 {
-    if (!g_cpEvt) g_cpEvt = OpenEvent(EVENT_ALL_ACCESS, FALSE, L"cp_carplay");
+    if (!g_cpEvt) g_cpEvt = OpenEvent(EVENT_ALL_ACCESS, FALSE, L"cp_vlink");
     if (!g_cpEvt) return 0;
     return WaitForSingleObject(g_cpEvt, 0) == WAIT_OBJECT_0;
 }

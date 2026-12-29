@@ -350,7 +350,7 @@ static int           g_linkOn = 0;
 static HWND          g_hwnd = NULL;       /* cpview main window; the dongle video renders as its child */
 static int           g_pushStarted = 0;
 static int           g_wasShown = 0;    /* was cpview foreground before reverse gear? (RGEAR restore) */
-static HANDLE        g_cpEvt = NULL;     /* "cp_carplay" named event; the kronos ISV hook reads it to gate key interception */
+static HANDLE        g_cpEvt = NULL;     /* "cp_vlink" named event; the kronos ISV hook reads it to gate key interception */
 static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
 
 static void cb_video(const unsigned char *d, int n, void *c)
@@ -656,7 +656,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
                        WS_POPUP | (g_passive ? WS_VISIBLE : 0), 0, 0, cx, cy, NULL, NULL, hi, NULL);
     if (!h) { LG(L"CreateWindow failed %u\r\n", GetLastError()); if (g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log); return 1; }
     g_hwnd = h;                            /* dongle video renders as a child of this window */
-    g_cpEvt = CreateEvent(NULL, TRUE, FALSE, L"cp_carplay");   /* manual-reset; signalled while a CarPlay/AA session is live */
+    g_cpEvt = CreateEvent(NULL, TRUE, FALSE, L"cp_vlink");   /* manual-reset; signalled while a CarPlay/AA session is live */
 
     if (g_passive) {
         /* diagnostic: visible, topmost, auto-exit after 45s */
