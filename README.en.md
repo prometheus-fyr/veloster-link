@@ -69,3 +69,16 @@ It was developed and validated on the single unit in [`docs/HARDWARE.en.md`](doc
 guarantee of behaviour or portability is made. Modifying, reflashing and running head-unit firmware
 is **not prohibited here — it is entirely the runner's own responsibility**; the author has not
 validated it beyond the target unit, and a mistake can **permanently brick the unit**. No warranty.
+
+## Why the publisher is "Prometheus"
+A light note. Every piece of this head unit's stock software is named after a Greek god — the launcher
+and source-arbiter `kronos`, the audio bridge `phoenix`, the DMB app `typhon`, plus `hyperion`,
+`pleiades`, `gaia` and `hermes`. In myth, Kronos is the Titan king and a gatekeeper who swallows
+whatever his children hold; on this unit `kronos` likewise clamps down on the source slots and decides
+what is allowed to appear.
+
+Prometheus is the Titan who stole fire from those gods and handed it to humankind. That is exactly what
+this project does — it reclaims one slot the gatekeeper (`kronos`) had locked away and puts a capability
+that was otherwise out of reach (wireless CarPlay/AA) back in the owner's hands. Hence the publisher
+name, **Prometheus**. The fire is handed over; what you do with it is yours (see the Legal & safety
+note above).

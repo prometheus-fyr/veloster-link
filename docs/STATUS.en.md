@@ -34,9 +34,14 @@ Flash the final build (next version **5.2.19**), then verify: 1) stable boot / a
 2) slot take/yield/retake on the new build; 3) reverse-gear restore fix (only re-show if it was
 foreground before reverse); 4) background audio (sound on DMB-select, persists across nav/settings,
 yields to radio/USB); 5) log offload (`\Storage Card` logs → `\MD\saved_*.txt` on next USB boot);
-6) **driving-video lockout** — find out whether the stock DMB "no video while driving" lockout lives in
-the DMB app or in the system, and whether it still acts once the DMB app is replaced. This item is for
-understanding and documenting the behavior, not for bypassing the lockout.
+6) **driving-video lockout** — **[resolved by RE, details: [DRIVING-LOCKOUT](DRIVING-LOCKOUT.en.md)]**
+RE shows it is enforced **at the app level**: the system only *notifies* driving/parking
+(`MSG_Driving`/`MSG_Parking`); the blanking is the stock DMB app (`typhon`) turning off its own DShow
+video (`NxDisableVideo`). The criterion is not gear but **vehicle-speed pulse + parking-brake signal**
+(phoenix has no gear input; only reverse is a dedicated line). cpview replaces that app, so
+the lockout is expected to go away with it (not a goal of this project; unconfirmed on the unit).
+→ **Only an on-unit check remains**: see whether the lockout is in fact absent and document the result.
+A passenger, not the driver, should do the check.
 
 ## Remaining — dongle (CarlinKit, not yet arrived)
 6) #1 UWD transport (cpusb GET_VERSION ok → OPEN/BULK rc = request-block offsets, in `cplink_log`);
