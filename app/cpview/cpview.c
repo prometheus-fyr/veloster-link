@@ -671,6 +671,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         LG(L"[+%6ums] hardkey code=%u -> cpcmd=%u%s\r\n", GetTickCount() - g_t0, (DWORD)wp, cpcmd, (cpcmd && g_lk.plugged) ? L" sent" : L"");
         if (cpcmd && g_lk.plugged) cplink_send_command(&g_lk, cpcmd);
         return 0; }
+    case (WM_APP + 0x24):       /* ISV hook: day or night, decided like the unit's own screens; wp = 1 night */
+        LG(L"[+%6ums] %s%s\r\n", GetTickCount() - g_t0, wp ? L"night" : L"day", g_lk.plugged ? L" sent" : L"");
+        cplink_set_night(&g_lk, wp != 0);
+        return 0;
     default:
         /* log EVERY other message (a hard key might arrive as a custom/standard window message,
          * not only WM_KEYDOWN) minus high-frequency noise, so the button-press census is complete. */

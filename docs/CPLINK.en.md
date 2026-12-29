@@ -5,7 +5,7 @@
 The layer that talks to the CarlinKit CPC200-CCPA dongle. It is compiled into cpview.
 
 ```
-  CPD1:    (USB class driver)                 app/cpusbd/  ★only loading verified on the unit, see below
+  CPD1:    (USB class driver)                 app/cpusbd/  ★verified on the unit up to joining the stack, see below
     │
   cpusb    (byte pipe)                        app/cplink/cpusb.{c,h}
     │   ReadFile = bulk IN, WriteFile = bulk OUT. The contract with the driver is in cpusb.h
@@ -36,8 +36,8 @@ to the registry nor to flash.
   of the packet size ends without a short packet, so a bigger request would hold its last part back until the next message.
 - **Checked, and not checked.** The real stack code from the ROM was run in an emulator on the PC with a fake dongle:
   enumeration, late registration, big transfers, stall recovery, timeouts, unplugging in the middle of transfers, leaving
-  other devices alone. On the unit, step 1 passed: the driver loads and the stack's checksum matches.
-  **Joining the stack and a real dongle are still untested there.** How to try it is in [BUILD](BUILD.en.md).
+  other devices alone. On the unit, the app loads the driver by itself and it joins the stack.
+  **A real dongle is still untested there.** How to try it is in [BUILD](BUILD.en.md).
 
 ## Flow
 1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 20 ms apart: `/tmp/screen_dpi`,
@@ -47,7 +47,9 @@ to the registry nor to flash.
    asks for a key picture every 5 s.
 3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
    messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
-4. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
+4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
+   otherwise remembers it for the greeting and the next phone connection.
+5. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
 
 ## Video
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends

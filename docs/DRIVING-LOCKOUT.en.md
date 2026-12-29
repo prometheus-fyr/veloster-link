@@ -6,7 +6,7 @@
 
 - **The lockout is enforced in the app, not the system.** The system only *notifies* the DMB app of a driving/parking state; the stock DMB app (`typhon.exe`) is what blanks its own video and shows the warning screen. The system does not force-kill the video plane.
 - **Gear position (P/R/N/D) is not used.** The head unit has no gear-selector wiring at all. The driving/stopped decision keys off two inputs — a **vehicle-speed pulse** and a **parking-brake signal** — both received by the MICOM and relayed through phoenix. Only reverse (R) arrives separately, as a dedicated rear-camera signal.
-- **Replacing the DMB app with cpview is expected to remove this lockout along with it.** Bypassing the lockout is not a goal of this project, and cpview does not tamper with the speed or parking signals; it is a side effect of the app that did the blanking no longer being there. (Unconfirmed on the unit, [STATUS](STATUS.en.md) test #6.)
+- **Replacing the DMB app with cpview removes this lockout along with it (confirmed on the car).** Bypassing the lockout is not a goal of this project, and cpview does not tamper with the speed or parking signals; it is a side effect of the app that did the blanking no longer being there. ([STATUS](STATUS.en.md))
 
 ## Prerequisite — does the symbol map match the binary?
 
@@ -56,12 +56,12 @@ Therefore:
 
 ## 3. Implications for cpview (the slot-takeover app)
 
-- cpview replaced `typhon` and has **no** `MSG_Driving` handler → the driving notification is only logged → the blanking done by the stock app is not expected to happen.
+- cpview replaced `typhon` and has **no** `MSG_Driving` handler → the driving notification is only logged → the blanking done by the stock app does not happen.
 - CarPlay/AA are UIs intended for use while driving (navigation, calls). Even so, do not use this to watch video while driving.
-- **This has not been confirmed on the unit.** If the result differs from the analysis, this document will be corrected. ([STATUS](STATUS.en.md) test #6)
+- **Confirmed on the car.** With cpview on screen the lockout does not engage while driving, as the analysis said. ([STATUS](STATUS.en.md))
 
 ## Note — difference from the common hardware defeat
 
 A known mod grounds the parking-brake wire to spoof the unit into "parked". That spoofs the **parking-brake signal**, not the gear.
 
-This project was not made to bypass the driving-video lockout and does not tamper with the speed or parking signals. However, because it replaces the stock DMB app that performed the blanking, that function is expected to go away with it (unconfirmed on the unit). **Do not watch video while driving.**
+This project was not made to bypass the driving-video lockout and does not tamper with the speed or parking signals. However, because it replaces the stock DMB app that performed the blanking, that function goes away with it. **Do not watch video while driving.**

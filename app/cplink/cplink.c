@@ -51,6 +51,21 @@ int cplink_send_command(cplink_t *lk, DWORD value)
     return sendMsg(lk, CP_COMMAND, p, sizeof(p));
 }
 
+/* sends again if the other thread changed it meanwhile, so the dongle always ends up with the last value */
+static void sendNight(cplink_t *lk)
+{
+    LONG n;
+    do { n = lk->night; cplink_send_command(lk, n ? CPCMD_NIGHT_ON : CPCMD_NIGHT_OFF); } while (n != lk->night);
+}
+
+/* Outside a session it is only stored: greet() and PLUGGED send it. Stored before plugged is read, while PLUGGED sets
+ * plugged before it reads this, so a change in between cannot get lost. */
+void cplink_set_night(cplink_t *lk, int on)
+{
+    InterlockedExchange((LPLONG)&lk->night, on ? 1 : 0);
+    if (lk->plugged) sendNight(lk);
+}
+
 static DWORD clamp10k(int v) { return (DWORD)(v < 0 ? 0 : v > 10000 ? 10000 : v); }
 
 int cplink_send_touch(cplink_t *lk, int action, int x, int y)
@@ -102,7 +117,7 @@ static int greet(cplink_t *lk, const cp_open_t *c)
     n += put32(p + n, c->format); n += put32(p + n, c->packetMax); n += put32(p + n, c->iBoxVersion);
     n += put32(p + n, c->phoneWorkMode);
     rc |= sendMsg(lk, CP_OPEN, p, n); Sleep(20);
-    rc |= sendFileNum(lk, "/tmp/night_mode", 0); Sleep(20);
+    rc |= sendFileNum(lk, "/tmp/night_mode", (DWORD)lk->night); Sleep(20);
     rc |= sendFileNum(lk, "/tmp/hand_drive_mode", 0); Sleep(20);
     rc |= sendFileNum(lk, "/tmp/charge_mode", 1); Sleep(20);
     rc |= cplink_send_file(lk, "/etc/box_name", "Veloster", 8); Sleep(20);
@@ -213,6 +228,7 @@ static void dispatch(cplink_t *lk, DWORD type, unsigned char *p, int len)
         lk->mode = phone == 5 ? CP_MODE_ANDROIDAUTO : CP_MODE_CARPLAY;
         cplog("cplink: PLUGGED phone type %u", (unsigned)phone);
         setPlugged(lk, 1);
+        sendNight(lk);
         cplink_send_command(lk, CPCMD_KEYFRAME);
         break; }
     case CP_UNPLUGGED:

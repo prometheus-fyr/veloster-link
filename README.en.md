@@ -30,7 +30,7 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`app/cpview/`](app/cpview) | **Production app.** The CarPlay/AA standby screen + factory source-slot citizen (take / yield / retake, fail-safe with a USB kill-switch). |
 | [`app/cplink/`](app/cplink) | Dongle link: CarlinKit protocol, video queue, waveOut audio. Linked into cpview. |
 | [`app/cpdec/`](app/cpdec) | Software H.264 decoder DLL (`cpdec.dll`). The decoder itself comes from `third_party/`. |
-| [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). On the unit only loading is verified, not yet a real dongle. |
+| [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). On the unit it loads and joins the USB stack; a real dongle is not yet verified. |
 | [`third_party/`](third_party) | Code taken from other projects, under its original licence. |
 | [`tools/cpdectest/`](tools/cpdectest) | Test probe: is the software decoder right and fast enough on the unit? No dongle needed. |
 | [`tools/cpusbtest/`](tools/cpusbtest) | Test probe: tries the dongle driver step by step, without flashing. |

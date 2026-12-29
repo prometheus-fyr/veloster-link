@@ -98,6 +98,7 @@ typedef struct {
     cp_mode_t    mode;
     volatile LONG open;       /* pipe is up: sends are allowed */
     volatile LONG plugged;    /* a phone session is live */
+    volatile LONG night;      /* wanted look: 1 = night. Kept across sessions */
     CRITICAL_SECTION txLock;  /* UI, link and heartbeat threads all send */
     HANDLE       beatThread, beatStop;
     unsigned char hdr[16];    /* header being collected (survives a read timeout) */
@@ -123,6 +124,7 @@ int  cplink_pump(cplink_t *lk);
 int  cplink_send_touch(cplink_t *lk, int action, int x, int y);      /* x, y: 0..10000 */
 int  cplink_send_command(cplink_t *lk, DWORD value);
 int  cplink_send_heartbeat(cplink_t *lk);
+void cplink_set_night(cplink_t *lk, int on);     /* remembered; goes out now or with the next session */
 int  cplink_send_file(cplink_t *lk, const char *name, const void *data, int len);  /* CP_SENDFILE */
 
 #endif /* CPLINK_H */

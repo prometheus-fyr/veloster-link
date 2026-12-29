@@ -27,7 +27,7 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | [`app/cpview/`](app/cpview) | 실사용 앱. CarPlay/AA 대기 화면과 순정 소스-슬롯 시민 노릇(차지·양보·재차지, USB 킬스위치로 안전). |
 | [`app/cplink/`](app/cplink) | 동글 링크. CarlinKit 프로토콜, 영상 큐, waveOut 오디오. cpview에 함께 링크됩니다. |
 | [`app/cpdec/`](app/cpdec) | 소프트웨어 H.264 디코더 DLL(`cpdec.dll`). 디코더 본체는 아래 `third_party/`에서 가져왔습니다. |
-| [`app/cpusbd/`](app/cpusbd) | 동글용 USB 커널 드라이버(`cpusbd.dll`, `CPD1:`). 유닛에서는 로드까지만 확인했고 실제 동글은 미검증입니다. |
+| [`app/cpusbd/`](app/cpusbd) | 동글용 USB 커널 드라이버(`cpusbd.dll`, `CPD1:`). 유닛에서는 USB 스택 등록까지 확인했고 실제 동글은 미검증입니다. |
 | [`third_party/`](third_party) | 다른 프로젝트에서 가져온 코드(원 라이선스 유지). |
 | [`tools/cpdectest/`](tools/cpdectest) | 테스트 프로브. 소프트웨어 디코더가 유닛에서 정확하고 충분히 빠른지 동글 없이 잽니다. |
 | [`tools/cpusbtest/`](tools/cpusbtest) | 테스트 프로브. 동글 드라이버를 플래시 없이 단계별로 시험합니다. |

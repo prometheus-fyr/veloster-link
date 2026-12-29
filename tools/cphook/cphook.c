@@ -18,7 +18,10 @@
  *     track control. No session, or BT-playing media key -> passes through to kronos (stock behaviour).
  *   - hyperion (src 24) phone/BT events (HFP/AVRCP connect, call states, BT-audio) -> forwarded to
  *     cpview so CarPlay/AA can mirror call state (kronos still gets them too).
- *   - phoenix lights (ILL/NIGHT) -> forwarded for night mode.
+ *   - day/night: decided here the way kronos decides it for its own screens (its "auto" display mode is night
+ *     when the lights are on AND the light sensor says dark; the owner can also fix it to day or night) and
+ *     posted to cpview as WM_CP_NIGHT whenever it changes. phoenix' DAY/NIGHT/FOG_MODE commands (0x7b-0x7d)
+ *     are ignored, as kronos ignores them.
  * Kill switch: \Storage Card\ISV\nohook.txt at load -> leave kronos alone. Everything is wrapped in
  * __try/__except so a fault here cannot take kronos down. Log: \MD\cphook_log.txt (USB only; if no
  * \MD stick is mounted, nothing is logged).
@@ -31,24 +34,31 @@
 
 #define WM_CP_HARDKEY  (WM_APP + 0x20)   /* wParam = code (remocon key + 300), lParam = data */
 #define WM_CP_ISVMSG   (WM_APP + 0x21)   /* wParam = msg, lParam = code */
-#define WM_CP_LIGHTS   (WM_APP + 0x22)   /* wParam = phoenix cmd, lParam = data */
 #define WM_CP_PHONE    (WM_APP + 0x23)   /* wParam = function, lParam = data */
+#define WM_CP_NIGHT    (WM_APP + 0x24)   /* wParam = 1 night, 0 day */
 
 #define CP_CLASS       L"typhon"         /* cpview's window class (the slot it takes over) */
 
 #define IPC_MSG        0x8096
 #define SRC_PHOENIX    2
 #define SRC_HYPERION   24
+#define SRC_SETUP      35
 #define PNX_REMOCON    0x6e
-#define PNX_ILL_ON     0x77
+#define PNX_AUTOLIGHT_OFF 0x6f           /* light sensor: bright */
+#define PNX_AUTOLIGHT_ON  0x70           /* light sensor: dark */
+#define PNX_ILL_ON     0x77              /* the car's lights */
 #define PNX_ILL_OFF    0x78
-#define PNX_NIGHT_MODE 0x7c
+#define STP_LCD_FIRST  0x50              /* 0x50-0x52: display settings, data = mode | ... */
+#define STP_LCD_LAST   0x52
+#define LCD_NIGHT      0                 /* display mode: always night / always day / anything else = auto */
+#define LCD_DAY        1
 
 static LONG    g_lines;
 static WNDPROC g_kronosProc;
 static HWND    g_lastCp;
-static WPARAM  g_lightCmd;
-static LPARAM  g_lightData;
+/* what the day/night decision needs. Touched on kronos' window thread only, except g_night, which others read. */
+static int     g_seeded, g_lights, g_sensorDay = 1, g_lcdMode = 2;
+static volatile LONG g_night = -1;       /* -1 = not known yet */
 
 static void mlog(UINT msg, WPARAM w, LPARAM l)
 {
@@ -72,15 +82,66 @@ static void mlog(UINT msg, WPARAM w, LPARAM l)
     CloseHandle(f);
 }
 
-/* cpview's window, and a fresh copy of the lights state for each new cpview window. */
+/* cpview's window. Each new one is told whether it is day or night. */
 static HWND cpview(void)
 {
     HWND cp = FindWindow(CP_CLASS, NULL);
 
-    if (cp && cp != g_lastCp && g_lightCmd)
-        PostMessage(cp, WM_CP_LIGHTS, g_lightCmd, g_lightData);
+    if (cp && g_night < 0)
+        return cp;                       /* g_lastCp stays, so that it is told once we know */
+    if (cp && cp != g_lastCp)
+        PostMessage(cp, WM_CP_NIGHT, g_night, 0);
     g_lastCp = cp;
     return cp;
+}
+
+/* the first len bytes of one of phoenix' status blocks. Size 0 = only open it: this fails if it does not exist. */
+static int readShared(const WCHAR *name, BYTE *to, DWORD len)
+{
+    HANDLE m = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 0, name);
+    void  *p;
+    int    ok = 0;
+
+    if (!m)
+        return 0;
+    p = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+    if (p) {
+        memcpy(to, p, len);
+        UnmapViewOfFile(p);
+        ok = 1;
+    }
+    CloseHandle(m);
+    return ok;
+}
+
+static void decideNight(void)
+{
+    LONG night = g_lcdMode == LCD_NIGHT ? 1 : g_lcdMode == LCD_DAY ? 0 : (g_lights && !g_sensorDay);
+    HWND cp;
+
+    if (night == g_night)
+        return;
+    g_night = night;
+    mlog(0x1000, night, (g_lcdMode << 8) | (g_lights << 4) | g_sensorDay);
+    cp = cpview();                       /* tells a new window by itself; telling it twice does no harm */
+    if (cp)
+        PostMessage(cp, WM_CP_NIGHT, night, 0);
+}
+
+/* The state before our first message, from where kronos takes it at its own start: the lights may have been on since
+ * before we were loaded. Later changes come as messages (the sensor's do not even reach this block at once). */
+static void seedNight(void)
+{
+    BYTE b[8];
+
+    g_seeded = 1;
+    if (readShared(L"KronosStatusSharedMemory", b, 8)) {
+        g_lights = (b[3] & 0x40) != 0;
+        g_sensorDay = b[3] & 1;
+    }
+    if (readShared(L"LCDSettingStatusSharedMemory", b, 8))
+        g_lcdMode = b[0];
+    decideNight();
 }
 
 static int    g_btPlaying = 0;   /* car Bluetooth A2DP currently playing (from hyperion 0x50-0x53) */
@@ -97,7 +158,15 @@ static int cpSessionActive(void)
 static LRESULT CALLBACK kronosHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     __try {
-        if (msg == IPC_MSG && ((wp >> 8) & 0xff) == SRC_HYPERION) {
+        if (!g_seeded)
+            seedNight();
+        if (msg == IPC_MSG && ((wp >> 8) & 0xff) == SRC_SETUP) {
+            UINT fnc = (UINT)(wp >> 16) & 0xff;
+            if (fnc >= STP_LCD_FIRST && fnc <= STP_LCD_LAST && (wp & 0xff)) {
+                g_lcdMode = (int)(lp & 0xff);
+                decideNight();
+            }
+        } else if (msg == IPC_MSG && ((wp >> 8) & 0xff) == SRC_HYPERION) {
             /* the car's phone app (hyperion): HFP/AVRCP conn 0x3c-0x3f, call 0x46-0x4d, BT-audio
              * 0x50-0x53. Copied to cpview so CarPlay can mirror call state; kronos still gets them. */
             UINT fnc = (UINT)(wp >> 16) & 0xff;
@@ -113,12 +182,12 @@ static LRESULT CALLBACK kronosHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             UINT fnc = (UINT)(wp >> 16) & 0xff;
             HWND cp = cpview();
 
-            if (fnc == PNX_ILL_ON || fnc == PNX_ILL_OFF || fnc == PNX_NIGHT_MODE) {
-                mlog(0x1000 | fnc, fnc, lp);
-                g_lightCmd = fnc;
-                g_lightData = lp;
-                if (cp)
-                    PostMessage(cp, WM_CP_LIGHTS, fnc, lp);
+            if (fnc == PNX_ILL_ON || fnc == PNX_ILL_OFF) {
+                g_lights = fnc == PNX_ILL_ON;
+                decideNight();
+            } else if (fnc == PNX_AUTOLIGHT_ON || fnc == PNX_AUTOLIGHT_OFF) {
+                g_sensorDay = fnc == PNX_AUTOLIGHT_OFF;
+                decideNight();
             } else if (fnc == PNX_REMOCON) {
                 unsigned raw = (unsigned)(lp & 0xff);
                 mlog(0x2000 | fnc, raw + 300, lp);     /* always log (keymap capture) */
@@ -162,9 +231,10 @@ static DWORD WINAPI hookThread(LPVOID unused)
                     if (g_kronosProc) {
                         SetWindowLong(k, GWL_WNDPROC, (LONG)kronosHook);
                         mlog(0x3001, (WPARAM)k, (LPARAM)g_kronosProc);   /* hooked */
+                        PostMessage(k, WM_NULL, 0, 0);                   /* day or night? found out on its thread */
                         for (;;) {
                             Sleep(2000);
-                            cpview();   /* refresh lights state for any new cpview window */
+                            cpview();   /* tell any new cpview window day or night */
                         }
                     }
                     return 0;

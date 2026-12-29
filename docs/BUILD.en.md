@@ -74,8 +74,8 @@ unused DMB source app is `cpview`, and flash. The app is fail‑safe:
   dongle link, and the USB driver that is already loaded stays until the next reboot;
 - the key hook `\Storage Card\ISV\MatMessage.dll` is also in the package. The launcher loads it at boot whenever it is there,
   whatever `ISV On` says (that only decides whether `ISVAgentKronos.exe` is started), so it cannot be deleted or replaced
-  while the unit is running (error 32). During a flash the launcher ends first and the file can be overwritten. This is
-  read from the updater's code, not yet verified on the unit;
+  while the unit is running (error 32). During a flash the launcher ends first and the file can be overwritten. This was
+  confirmed by a flash on the unit;
 - if the unit stops while joining the USB stack, the next boot goes without the driver once.
 
 Logs: while the dongle is in, they collect on `\Storage Card`, and a reboot does not wipe them. Start with a USB stick in,
