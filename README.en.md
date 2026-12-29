@@ -83,6 +83,13 @@ that was otherwise out of reach (wireless CarPlay/AA) back in the owner's hands.
 name, **Prometheus**. The fire is handed over; what you do with it is yours (see the Legal & safety
 note above).
 
+## License
+Copyright (C) 2026 Prometheus
+
+This project is distributed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0). You are free
+to use, modify and redistribute it, but if you distribute a modified version you must also release its
+source under the same license. There is no warranty.
+
 ## Special thanks
 - [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — this project was inspired by aaview-ce.
   Seeing it is what got development started here, and many of the concepts draw on it. Thank you.

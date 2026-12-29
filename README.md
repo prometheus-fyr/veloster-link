@@ -76,6 +76,12 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 쥐여 줍니다. 그래서 게시자 이름을 **Prometheus**로 두었습니다. 불을 건네주되, 그 불로 무엇을 할지는
 받은 사람 몫이라는 뜻도 함께 담아서요(위 법적 고지와 안전 참고).
 
+## 라이선스
+Copyright (C) 2026 Prometheus
+
+이 프로젝트는 [GNU General Public License v3.0](LICENSE)(GPL-3.0)으로 배포합니다. 자유롭게 쓰고 고치고
+재배포할 수 있지만, 고친 버전을 배포할 때는 소스도 같은 라이선스로 공개해야 합니다. 보증은 없습니다.
+
 ## 스페셜 땡스
 - [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — 이 프로젝트는 aaview-ce에서 영감을 받았습니다.
   aaview-ce를 보고 개발을 시작했고, 개념적으로도 많이 참고했습니다. 감사합니다.
