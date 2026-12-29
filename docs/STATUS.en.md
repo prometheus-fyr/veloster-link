@@ -33,7 +33,10 @@ whether cpview is on screen:
 Flash the final build (next version **5.2.19**), then verify: 1) stable boot / auto-arm / kill-switch;
 2) slot take/yield/retake on the new build; 3) reverse-gear restore fix (only re-show if it was
 foreground before reverse); 4) background audio (sound on DMB-select, persists across nav/settings,
-yields to radio/USB); 5) log offload (`\Storage Card` logs → `\MD\saved_*.txt` on next USB boot).
+yields to radio/USB); 5) log offload (`\Storage Card` logs → `\MD\saved_*.txt` on next USB boot);
+6) **driving-video lockout** — find out whether the stock DMB "no video while driving" lockout lives in
+the DMB app or in the system, and whether it still acts once the DMB app is replaced. This item is for
+understanding and documenting the behavior, not for bypassing the lockout.
 
 ## Remaining — dongle (CarlinKit, not yet arrived)
 6) #1 UWD transport (cpusb GET_VERSION ok → OPEN/BULK rc = request-block offsets, in `cplink_log`);
