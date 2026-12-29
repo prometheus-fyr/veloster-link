@@ -78,9 +78,11 @@ only logs while a stick is in, so keys pressed while on the dongle are not in it
 
 ## Looked into only (not implemented, unverified on the unit)
 - **GPS** — possible. The unit's positioning process (jupiter) publishes latitude, longitude, speed, heading and
-  dead-reckoning values in the shared memory `POSITIONDRV`, so they can be read without touching the GPS port. The dongle
-  takes a position in message 0x29 (4-byte length + NMEA sentences). In the one published test we found, it reached iOS but
-  the phone still preferred its own GPS. First step: check the values with a read-only probe.
+  dead-reckoning values in the shared memory `POSITIONINFO`, so they can be read without touching the GPS port. It updates
+  them only after the stock navigation has asked for them. The dongle takes a position in message 0x29 (4-byte length + NMEA
+  sentences). In the one published test we found, it reached iOS but the phone still preferred its own GPS. The read-only
+  probe `tools/gpsprobe` is written and was checked in an emulator on the PC; running it on the unit is what is left
+  ([BUILD](BUILD.en.md)).
 - **Climate** — CarPlay on iOS 26 and later can exchange vehicle state (`vehicleStateProtocol`).
   [carplay-ultra-lite](https://github.com/SafariForest/carplay-ultra-lite-gen5w) turns it on by hooking the CarPlay receiver
   built into its head unit. Here the dongle owns the CarPlay session and its protocol has no climate message, so that

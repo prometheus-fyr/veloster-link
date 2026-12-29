@@ -28,6 +28,16 @@ the registry. Do not do this while driving.
 
 Talking to the dongle is the app's job.
 
+### Reading the car's position (`gpsprobe.exe`)
+Only reads the position the unit hands to its navigation. It touches neither the GPS port nor any setting. Park with a clear
+view of the sky.
+1. Wait until the stock navigation is up and shows where you are.
+2. Put `tools/gpsprobe/out/gpsprobe.exe` on the USB stick and start it from the file explorer. It ends after 3 minutes, or at
+   once when you tap the screen.
+3. At `POSITION FOUND`, compare the latitude and longitude on the screen with a phone. The log is `gpsprobe_log.txt` on the
+   stick. As it may be passed on, it keeps the position only to 0.1 degree (about 10 km) and gives movement in metres from the
+   first position.
+
 ### Software decoder (`cpdec.dll`)
 The decoder is GNU C plus MIPS32 assembly, which eVC4 cannot build, so it is a DLL of its own. It needs a clang with the
 `mipsel` target and python3 (WSL or Debian/Ubuntu: `apt install clang`).

@@ -37,6 +37,7 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
+| [`tools/gpsprobe/`](tools/gpsprobe) | Test probe: shows the car position the unit hands to its navigation, read-only. |
 | [`firmware-tools/`](firmware-tools) | `upgrade.lgu` unpack/repack tooling — how the app is installed (package format + key included, for interoperability). |
 | [`docs/`](docs) | Hardware profile, architecture, slot-takeover method, dev environment, methodology, status. |
 | `build.bat` | Builds every app with the eVC4 (MIPSII) toolchain. |

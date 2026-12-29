@@ -28,6 +28,13 @@ build.bat
 
 동글과 주고받는 일은 앱이 합니다.
 
+### 차량 위치 읽기 (`gpsprobe.exe`)
+유닛이 내비게이션에 주는 위치를 읽기만 합니다. GPS 포트도 설정도 건드리지 않습니다. 하늘이 보이는 곳에 세워 두고 하세요.
+1. 순정 내비게이션이 켜져 지도에 현재 위치가 나올 때까지 기다립니다.
+2. `tools/gpsprobe/out/gpsprobe.exe`를 USB에 넣고 파일 탐색기에서 실행합니다. 3분 뒤 저절로 끝나고, 화면을 누르면 바로 끝납니다.
+3. `POSITION FOUND`가 나오면 화면의 위도·경도를 폰 지도와 비교합니다. 로그는 USB의 `gpsprobe_log.txt`에 있습니다. 로그는 남에게 줄 수
+   있으므로 위치를 0.1도(약 10km)까지만 남기고, 움직임은 처음 위치에서 몇 미터인지로 적습니다.
+
 ### 소프트웨어 디코더 (`cpdec.dll`)
 디코더는 GNU C와 MIPS32 어셈블리라 eVC4로는 빌드할 수 없습니다. 그래서 별도 DLL로 만듭니다. `mipsel` 타깃이 있는
 clang과 python3가 필요합니다(WSL이나 Debian/Ubuntu라면 `apt install clang`).

@@ -80,6 +80,11 @@ pushd "%ROOT%tools\cpusbtest" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\cpusbtest.obj cpusbtest.c && link.exe %LFLAGS% /OUT:out\cpusbtest.exe out\cpusbtest.obj "%ROOT%app\cplink\out\cpusb.obj" "%ROOT%app\cplink\out\cplog.obj" coredll.lib corelibc.lib || set FAIL=1
 popd
 
+echo === tools\gpsprobe (car position, read-only) ===
+pushd "%ROOT%tools\gpsprobe" & if not exist out mkdir out
+clmips.exe %CFLAGS% /Foout\gpsprobe.obj gpsprobe.c && link.exe %LFLAGS% /OUT:out\gpsprobe.exe out\gpsprobe.obj coredll.lib corelibc.lib || set FAIL=1
+popd
+
 echo === tools\isvdeploy (one-tap ISV install/remove) ===
 pushd "%ROOT%tools\isvdeploy" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\isv_install.obj isv_install.c && link.exe %LFLAGS% /OUT:out\isv_install.exe out\isv_install.obj coredll.lib corelibc.lib || set FAIL=1
