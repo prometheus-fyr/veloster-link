@@ -10,9 +10,12 @@
  *
  * To TAKE the keys for cpview, a load-time thread subclasses kronos' own IPC window (the window titled
  * "kronos" that apps post 0x8096 to - we run INSIDE kronos, so we can). Then:
- *   - phoenix REMOCON (0x6e): logged ALWAYS (so the keycode map can be captured even before cpview is
- *     up). If the cpview window ("typhon" slot) is present AND visible, the key is forwarded to it and
- *     SWALLOWED (return 0) so LG voice-reco / MODE never fire; otherwise it passes through to kronos.
+ *   - phoenix REMOCON (0x6e): logged ALWAYS (keymap capture). When a CarPlay/AA SESSION is live
+ *     (dongle+phone; cpview signals the named event "cp_carplay") the key is taken REGARDLESS of
+ *     whether cpview is on screen: phone/voice keys always go to CarPlay (forward + swallow so LG
+ *     voice-reco / MODE / native phone never fire); media (track) keys go to CarPlay too UNLESS the
+ *     car Bluetooth is actively playing (hyperion 0x50-0x53) - then they fall through so BT keeps its
+ *     track control. No session, or BT-playing media key -> passes through to kronos (stock behaviour).
  *   - hyperion (src 24) phone/BT events (HFP/AVRCP connect, call states, BT-audio) -> forwarded to
  *     cpview so CarPlay/AA can mirror call state (kronos still gets them too).
  *   - phoenix lights (ILL/NIGHT) -> forwarded for night mode.
@@ -80,6 +83,17 @@ static HWND cpview(void)
     return cp;
 }
 
+static int    g_btPlaying = 0;   /* car Bluetooth A2DP currently playing (from hyperion 0x50-0x53) */
+static HANDLE g_cpEvt = NULL;    /* "cp_carplay": cpview sets it while a CarPlay/AA session is live */
+
+/* a CarPlay/AA session is live (dongle + phone connected) - cpview signals this named event. */
+static int cpSessionActive(void)
+{
+    if (!g_cpEvt) g_cpEvt = OpenEvent(EVENT_ALL_ACCESS, FALSE, L"cp_carplay");
+    if (!g_cpEvt) return 0;
+    return WaitForSingleObject(g_cpEvt, 0) == WAIT_OBJECT_0;
+}
+
 static LRESULT CALLBACK kronosHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     __try {
@@ -90,6 +104,8 @@ static LRESULT CALLBACK kronosHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if ((fnc >= 0x3c && fnc <= 0x3f) || (fnc >= 0x46 && fnc <= 0x4d) || (fnc >= 0x50 && fnc <= 0x53)) {
                 HWND cp = cpview();
                 mlog(0x4000 | fnc, fnc, lp);
+                if (fnc == 0x50 || fnc == 0x52) g_btPlaying = 1;   /* BT audio start / play */
+                if (fnc == 0x51 || fnc == 0x53) g_btPlaying = 0;   /* BT audio stop / pause */
                 if (cp)
                     PostMessage(cp, WM_CP_PHONE, fnc, lp);
             }
@@ -104,12 +120,20 @@ static LRESULT CALLBACK kronosHook(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (cp)
                     PostMessage(cp, WM_CP_LIGHTS, fnc, lp);
             } else if (fnc == PNX_REMOCON) {
-                /* ALWAYS log the remocon key (raw byte in lp) so the keymap can be captured even with
-                 * no cpview yet. Take it (forward + swallow) only when cpview is on screen. */
-                mlog(0x2000 | fnc, (lp & 0xff) + 300, lp);
-                if (cp && IsWindowVisible(cp)) {
-                    PostMessage(cp, WM_CP_HARDKEY, (lp & 0xff) + 300, 0);
-                    return 0;           /* for cpview alone: kronos does not also act on it */
+                unsigned raw = (unsigned)(lp & 0xff);
+                mlog(0x2000 | fnc, raw + 300, lp);     /* always log (keymap capture) */
+                /* INTERCEPT when a CarPlay/AA session is live (dongle+phone), REGARDLESS of whether
+                 * cpview is on screen. Phone/voice keys always go to CarPlay. Media (track) keys go to
+                 * CarPlay UNLESS the car Bluetooth is actively playing - then leave them to BT so the
+                 * existing playback keeps its track control (don't break stock behaviour). */
+                if (cp && cpSessionActive()) {
+                    int phoneVoice = (raw == 0x07 || raw == 0x08 || raw == 0x09 || raw == 0x17 || raw == 0x20);
+                    int track      = (raw == 0x01 || raw == 0x02);   /* SWC track prev/next (panel codes TBD) */
+                    if (phoneVoice || (track && !g_btPlaying)) {
+                        PostMessage(cp, WM_CP_HARDKEY, raw + 300, 0);
+                        return 0;        /* CarPlay takes it; kronos (LG voice/MODE/native phone) does NOT */
+                    }
+                    /* track while BT is playing -> fall through, BT/LG keeps it */
                 }
             }
         }
