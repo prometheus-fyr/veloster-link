@@ -82,3 +82,7 @@ this project does — it reclaims one slot the gatekeeper (`kronos`) had locked 
 that was otherwise out of reach (wireless CarPlay/AA) back in the owner's hands. Hence the publisher
 name, **Prometheus**. The fire is handed over; what you do with it is yours (see the Legal & safety
 note above).
+
+## Special thanks
+- [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — this project was inspired by aaview-ce.
+  Seeing it is what got development started here, and many of the concepts draw on it. Thank you.

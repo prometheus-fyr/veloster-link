@@ -75,3 +75,7 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 문지기(`kronos`)가 잠가 둔 슬롯 하나를 되찾아, 원래라면 못 쓰던 능력(무선 CarPlay/AA)을 차주 손에
 쥐여 줍니다. 그래서 게시자 이름을 **Prometheus**로 두었습니다. 불을 건네주되, 그 불로 무엇을 할지는
 받은 사람 몫이라는 뜻도 함께 담아서요(위 법적 고지와 안전 참고).
+
+## 스페셜 땡스
+- [aaview-ce](https://github.com/TheSecondPath/aaview-ce) — 이 프로젝트는 aaview-ce에서 영감을 받았습니다.
+  aaview-ce를 보고 개발을 시작했고, 개념적으로도 많이 참고했습니다. 감사합니다.
