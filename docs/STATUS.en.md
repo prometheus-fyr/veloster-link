@@ -10,10 +10,13 @@ Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed o
   wrong, it had only looked at the connection. → Switched to a software decoder (`cpdec.dll`).
 - **Audio routing** — phoenix source-switch to the SoC/USB-media path (source 3) makes our waveOut
   audible; must be re-asserted each foreground entry.
-- **Key map (captured via the ISV hook):** SWC track prev/next = **301 / 302** (remocon 0x6e,
-  blockable); voice = **307**; call = **309**, call-end = **308**; MODE = **303** (source switch);
-  panel (below-screen) track = **805a notification codes 0x14 / 0x13** (NOT blockable). Volume (SWC +
-  knob) is MICOM-handled and never reaches us.
+- **Key map** (captured via the ISV hook)
+  - SWC track prev / next = **301 / 302** (remocon 0x6e, blockable)
+  - voice = **307**
+  - call = **309**, call-end = **308**
+  - MODE = **303** (source switch)
+  - panel (below-screen) track = **805a notification codes 0x14 / 0x13** (NOT blockable)
+  - volume (SWC + knob) is handled by the MICOM and never reaches us
 - **The flashed final build (app v21, checked without a dongle):**
   - The new app runs, and the package replaced the key hook too (the app compared it and found it already identical), so a
     flash can overwrite a file the launcher uses.
@@ -22,17 +25,27 @@ Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed o
   - The software decoder is ready at 800x480.
   - The DMB button shows the app; it hides when another screen is chosen and comes back. Display off/on works.
   - Moving the logs works, including the ones the old version could not move (`saved_old_cpview_log.txt`).
+- **Reverse-gear restore** — after reverse the app comes back only if it was on screen before.
+- **Background audio** — sound starts when DMB is selected, goes on under the navigation and settings screens, and yields to
+  radio/USB.
 - **The driving-video lockout does not engage** — the analysis said it would go away with the stock DMB app, and the
   car confirmed it. Bypassing it is not a goal; do not watch video while driving. Why:
   [DRIVING-LOCKOUT](DRIVING-LOCKOUT.en.md).
 
 ## Built (compiles+links; on-unit validation pending)
-One app, `cpview`, links the whole path: `app/cplink/` (cpusb byte pipe, cplink CarlinKit
-protocol CP+AA, cpvideo video queue + software decoder, cppush experimental hardware path, cpaudio waveOut,
-cplog) and `app/cpdec/` (software decoder DLL). The dongle link starts by itself once armed (earlier builds
-never called the start function). `tools/cphook` = `MatMessage.dll` kronos ISV hook; `tools/
-isvdeploy` one-tap install; `tools/cpushtest` hardware decoder connection check;
-`tools/cpdectest` software decoder correctness and speed.
+One app, `cpview`, holds the whole path. The dongle link starts by itself with the app.
+- `app/cplink/`
+  - `cpusb`: byte pipe
+  - `cplink`: CarlinKit protocol (CarPlay + Android Auto)
+  - `cpvideo`: video queue, feeds the software decoder
+  - `cppush`: experimental hardware decoder path
+  - `cpaudio`: waveOut audio
+  - `cplog`: log
+- `app/cpdec/`: software decoder DLL
+- `tools/cphook`: key hook for the launcher (kronos), `MatMessage.dll`
+- `tools/isvdeploy`: one-tap install of the hook
+- `tools/cpushtest`: hardware decoder connection check
+- `tools/cpdectest`: software decoder correctness and speed
 
 ### Day/night switching (implemented, goes in with the next flash)
 The hook decides day or night by the same rule as the stock screens and tells the app, which sends the dongle the night (16)
@@ -60,18 +73,24 @@ whether cpview is on screen:
 - **MODE** → not intercepted (stays the source switch).
 
 ## Remaining — without a dongle
-1) Reverse-gear restore fix (only re-show if it was foreground before reverse); 2) background audio (sound on DMB-select,
-persists across nav/settings, yields to radio/USB); 3) measure the speed of the improved software decoder with `cpdectest`
-(it is bit-exact on the unit for all three clips; at 13 ms decode + 16.5 ms colour conversion per picture it was tight for
-30 fps (33 ms), so now only changed blocks are converted and copied).
+- [ ] Measure the speed of the improved software decoder with `cpdectest`
+  - It is bit-exact on the unit for all three clips.
+  - Before the change a picture took 13 ms to decode + 16.5 ms to convert, tight for 30 fps (33 ms). Now only changed blocks
+    are converted and copied.
 
 ## Remaining — dongle (CarlinKit)
 Talking to the dongle was only checked in an emulator on the PC (★unverified on the unit). With the unit on, swap the USB
 stick for the dongle and press DMB.
-4) The screen moves on from `Connect the dongle - waiting...`; 5) session end-to-end (plug → `cp_vlink` set, phone picture,
-sound, touch); 6) **swallow verification** — with a live session, LG does NOT also act on voice/call/SWC-track; 7) the keys
-do the right thing in CarPlay (309→call / 308→end / 301,302→track / 307→Siri); 8) BT-defer (SWC track goes to BT, not
-CarPlay, while BT is playing); 9) day/night switching (after flashing a build that has it).
+- [ ] **Screen change** — it moves on from `Connect the dongle - waiting...`
+- [ ] **Whole session** — connecting sets `cp_vlink`, and the phone's picture, sound and touch work
+- [ ] **Key blocking (swallow)** — during a session LG does not also act on voice, call or SWC track
+- [ ] **Key actions** — they do the right thing in CarPlay
+  - 309 → call
+  - 308 → end call
+  - 301 / 302 → previous / next track
+  - 307 → Siri
+- [ ] **BT-defer** — while BT is playing, SWC track goes to BT, not CarPlay
+- [ ] **Day/night switching** — CarPlay changes its look, after flashing a build that has it
 
 Afterwards swap back to the USB stick, wait about 30 s and read `saved_cpview_log.txt` and `saved_cplink_log.txt`. The hook
 only logs while a stick is in, so keys pressed while on the dongle are not in its log.
