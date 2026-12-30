@@ -62,6 +62,10 @@ to the registry nor to flash.
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
 (checked on the unit). Its driver takes Baseline (66) and Main (77) only and reports anything else as "not supported by
 MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+- **Normally the chip draws** (from v22 on). It converts the picture into a buffer that is not visible, and a layer of the display changes
+  over to it as a whole at a refresh. The aim is the refresh 20 ms after the picture came, and pictures at 30 fps are kept evenly at two
+  refreshes each. See [Drawing with the chip](#drawing-with-the-chip-ite-and-a-layer-of-the-display) below. Without the chip, or while the
+  rear camera needs it, the next two points apply. A file `cpview_nolayer.txt` leaves the chip out altogether.
 - Only 16×16 blocks that changed get their colours converted, and only up to 24 rectangles around the changes are copied to
   the screen. The conversion is `y2r_mips.S` (MIPS assembly).
 - With nothing on top of the window the picture goes right into the screen memory (`cpscreen`). As soon as any other window
@@ -69,10 +73,76 @@ MAE2". The dongle has no setting for the profile (only size, fps and bit rate). 
   `cpview_gdi.txt` on the USB stick switches direct drawing off.
 - When decoding falls behind, it goes on decoding but skips drawing; when the queue is full it starts over at the next
   key picture.
-- For reverse gear or another source the window is hidden first. Drawing goes to an ordinary window, so there is no
-  overlay problem.
+- For reverse gear or another source the window is hidden first. Without the window there is no key colour, so the layer is not seen either.
 - With a file `cpview_hw.txt` on the USB stick at power-on the hardware path (`cppush`) is used instead, for
   experiments with streams without the 8×8 transform.
+
+### Drawing with the chip: ITE and a layer of the display
+Apart from the decoder the chip has a colour converter and scaler, driver `ITE1:` (`mae_ite.dll`). The stock film player and the rear
+camera use it. `app/cplink/cpite.c` calls it. On the unit colours and size were right, at about 5 ms a
+picture. **A 640x384 clip ran at 60 a second with none of 240 pictures late** and 21% of the processor free. The app uses it
+from v22 on, at 800x480 and 30 fps. The results for each size and rate are in [STATUS](STATUS.en.md); `tools/itetest` measures them.
+- `DeviceIoControl(0x232008, request of 0x3a0 bytes)`. It returns when the job is done, so a thread of its own calls it while the
+  processor decodes the next picture.
+- The request holds physical addresses. The decoder's memory comes from `MEM1:` (allocate `0x220404`, free `0x220408`, region 1 = video,
+  2 = screen, 4 = rear camera).
+
+| Offset | Meaning |
+|---|---|
+| `0x00`, `0x04` | `0x050903a0`, 1 = write the cache back first |
+| `0x08`, `0x0c`, `0x10` | horizontal and vertical ratio (source/screen, 16.16), 1 = no scaling |
+| `0x14` | 6 filters of 32 steps, four weights each (sum 64) |
+| `0x314` to `0x340` | colour matrix, 9 factors (times 1024, bit 12 = minus) and 3 offsets (times 16) |
+| `0x348`, `0x34c` | `0x400` = 4:2:0 in three planes, height<<16 \| width |
+| `0x350` to `0x364` | Y, Cb, Cr: address and bytes per line |
+| `0x368` to `0x374`, `0x37c` | 8 = RGB565, height, output address, bytes per line, 1 |
+
+- As the chip does the scaling, the phone can be asked for a smaller picture, which shortens decoding. At most, on the unit: 70 a second at
+  640x384, 52 at 720x432, 58 at 800x480.
+- How it scales (checked against pictures the unit made, within one step): screen pixel `i` is mixed from source pixel `i*ratio >> 16` and
+  the next one, with filter step `(i*ratio >> 11) & 31`. The colour planes use half the ratio.
+- **The ITE writes RGB565 with the two pixels of each pair swapped** (the left one in the upper half of the 32-bit word). Each bit of the
+  output setting (`0x368`) was tried and none changes the order (`0x4` = RGB555, `0x10` = red and blue exchanged, `0x100` and up = no
+  effect). The normal screen has the other order, so the picture goes to a layer of its own, see below.
+- Tried and dropped: at a width of 600 or 650 the scaling filter could undo the swap (checked on the unit), but the enlarged picture was
+  soft. **800x480 in strips of 32 pixels at a ratio of 33/32 stopped the hardware until the unit was restarted.** Keep to what has been
+  tried: 64x16 and more, ratio 1 or less.
+- **It is shown in a layer of its own** (`app/cplink/cplayer.c`), as the stock film player and the rear camera do it. The picture is
+  finished in a buffer that is not visible, then its address is handed over and the whole picture changes at the next refresh. Drawing
+  straight into the screen while it is being read out makes scrolling wobble. The commands go through `ExtEscape`.
+
+| Command | Meaning |
+|---|---|
+| `0x229c4c`, `0x229c50` | make a layer (number, `winctrl0` to `2`, `winbufctrl`, 0, 0, 0), remove it |
+| `0x229c44`, `0x229c48` | switch the layer with this number on, off |
+| `0x229c78` | {number, 0, physical address}: gives the buffer that is not shown this address and makes it the next one. Not to be used with DBM on (below) |
+| `0x229c54` | {number, 0, physical address}: the same address for both buffers. This is how the stock player and we change the picture |
+| `0x229c74` | sixth value 1 = read the registers. Bit 0 of `winbufctrl` = next buffer, bit 1 = the one shown |
+| `0x229c5c` | read the colour key |
+
+- The number of the layer is `Index` in the registry under `Drivers\Display\AU13XXLCD\Windows\MAE`. `winctrl1` = `6<<25` (RGB565, order 00) \|
+  width-1 `<<11` \| height-1, `winctrl2` = `3<<24` (colour key) \| bytes per line `<<8`.
+- It is seen only where the window is painted in the key colour. So the volume display and the like stay on top of the film, and hiding
+  the window hides the layer.
+- **With bit 23 (DBM) of `winctrl2` set, the display goes from one buffer to the other by itself at every refresh** (seen on the unit: bit 1
+  of `winbufctrl` changes about every 16 ms). With different pictures in them, the film jumps to and fro. So both buffers always get the
+  same address, and bit 1 only serves as a clock that tells when there is a refresh. Without DBM it never changes. If there is no clock,
+  the time of a refresh is waited for.
+- **Can a small picture be asked for?** Of the dongle, yes: `ProceessCmdOpen` in its firmware stores width, height and rate of OPEN in
+  `HU_SCREEN_INFO` without checking them, and restarts its phone service once when they change. The rate is an upper limit; in a published
+  capture at 60, 76% of the pictures came 16 to 17 ms apart. The iPhone is the open question: the smallest screen Apple tells developers
+  to test with is 748x456, so 650x384 may be refused or come out cut off. Android Auto only sends fixed sizes such as 800x480.
+- **The driver takes no lock.** Called at the same time as by the rear camera (`layer_control.exe`), one side can wait for ever. So
+  `app/cplink/cprear.c` is asked for reverse gear right before each job. Checked on the unit with
+  `tools/reartest`: five times in reverse while a clip played, the converter was free 327 to 347 ms before the camera each time, and the
+  camera never stood still.
+  - `PNX_RearGearOn` in the launcher sets a variable (`kronos` `0xa9bf0`) and switches the camera on only after a timer of 200 ms (1000 ms
+    in some states, such as during voice recognition). A job is done long before that.
+  - While the camera uses the converter, `0x155c4` (its threads exist) in `layer_control` is 1 and `0x155d4` (they rest) is 0. Both programs
+    are only read, with `ReadProcessMemory`.
+  - If the checksums of their code differ from this unit's firmware, the converter is not used.
+  - Should the camera still miss an answer and stand still, `cpite_rescue` sends one more job whose answer the camera gets. Running the
+    decoder below normal priority (251) cost 2.6 ms a picture, as other programs went first.
 
 ## Logs
 `\MD\cplink_log.txt` when a USB stick is in, otherwise `\Storage Card\cplink_log.txt` on the persistent flash (dongle

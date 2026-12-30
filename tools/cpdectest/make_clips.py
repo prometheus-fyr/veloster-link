@@ -7,6 +7,9 @@ c1 to c3 show the same 800x480 pictures (60 moving, then 30 times the last one) 
   c3_high4x4.h264   High, CABAC, no 8x8 transform   - the case in between
   c4_intra8x8.h264  a zoom into a fractal, 30 pictures that change everywhere: much 8x8, about the hardest thing to decode
   c5_60fps.h264     as c2, but 60 pictures a second and all of them moving; cpdectest plays it at that speed
+  c6_60_720.h264    the same in 720x432 and c7_60_640.h264 in 640x384, for itetest: the chip makes them as large as the screen
+  c8_60_640n.h264  drawn in 640x384 instead of scaled to it. Things move by whole pixels as in most menus, which is easier to decode
+  c9_60_650.h264   as c7 in 650x384, a width for which the chip can keep left and right (app/cplink/cpite.c)
 A real capture can be added by hand as carplay.h264 (raw Annex-B). Copy the files next to cpdectest.exe."""
 import collections
 import os
@@ -24,6 +27,10 @@ CLIPS = [  # name, profile, x264 options, profile_idc, entropy_coding_mode_flag,
     ("c2_high8x8", "high", "cabac=1:8x8dct=1", 100, 1, 1),
     ("c3_high4x4", "main", "cabac=1", 100, 1, None),
     ("c5_60fps", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c6_60_720", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c7_60_640", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c8_60_640n", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c9_60_650", "high", "cabac=1:8x8dct=1", 100, 1, 1),
     ("c4_intra8x8", "high", "cabac=1:8x8dct=1:analyse=i8x8,p8x8", 100, 1, 1),
 ]
 
@@ -58,9 +65,13 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for name, prof, opt, idc, cabac, t8 in CLIPS:
         p = os.path.join(OUT, name + ".h264")
-        src, count = {"c4_intra8x8": (ZOOM, "30"), "c5_60fps": (FAST, "120")}.get(name, (SRC, "90"))
+        src, count = {"c4_intra8x8": (ZOOM, "30"), "c5_60fps": (FAST, "120"),
+                      "c6_60_720": (FAST + ",scale=720:432:flags=lanczos", "120"), "c7_60_640": (FAST + ",scale=640:384:flags=lanczos", "120"),
+                      "c8_60_640n": (FAST.replace("800x480", "640x384"), "120"),
+                      "c9_60_650": (FAST + ",scale=650:384:flags=lanczos", "120")}.get(name, (SRC, "90"))
+        kbit = {"c6_60_720": 2430, "c7_60_640": 1920, "c8_60_640n": 1920, "c9_60_650": 1950}.get(name, 3000)                      # as many bits per pixel everywhere
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", src, "-frames:v", count, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-profile:v", prof,
-                        "-level", "3.1", "-b:v", "3M", "-maxrate", "4M", "-bufsize", "2M", "-x264-params", opt + ":" + COMMON, "-f", "h264", p], check=True)
+                        "-level", "3.1", "-b:v", "%dk" % kbit, "-maxrate", "%dk" % (kbit * 4 // 3), "-bufsize", "%dk" % (kbit * 2 // 3), "-x264-params", opt + ":" + COMMON, "-f", "h264", p], check=True)
         if name == "c3_high4x4":
             main_to_high(p)
         h = headers(p)

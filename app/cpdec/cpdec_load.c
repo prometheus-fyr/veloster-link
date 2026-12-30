@@ -29,7 +29,7 @@ int cpdec_load(cpdec_api_t *a)
     if (!m) m = tryLoad(L"\\MD\\cpdec.dll");
     if (!m) { cplog("cpdec: no cpdec.dll"); return 0; }
 #define GET(f) (*(FARPROC *)&a->f = GetProcAddress(m, TEXT("cpdec_") TEXT(#f))) != NULL
-    if (GET(abi) && GET(need) && GET(open) && GET(decode) && GET(size) && GET(update) && GET(forget) && GET(sum) && GET(mended)
+    if (GET(abi) && GET(need) && GET(open) && GET(decode) && GET(size) && GET(update) && GET(forget) && GET(pic) && GET(sum) && GET(mended)
         && a->abi() == CPDEC_ABI) return 1;
 #undef GET
     cplog("cpdec: wrong version of the DLL");

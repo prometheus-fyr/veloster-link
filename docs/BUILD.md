@@ -54,6 +54,13 @@ bash app/cpdec/test.sh                     # PC에서 ffmpeg와 비트 단위 �
 탐색기에서 `cpdectest.exe`를 실행합니다. 결과는 화면과 `\MD\cplink_log.txt`에 나옵니다. `sum ok`면 정확하고,
 `ms/picture`(decode + colour + copy)가 33보다 넉넉히 작아야 초당 30장이 됩니다.
 
+60fps 시험: `tools/itetest/out/itetest.exe`, `cpdec_t.dll`, `make_demo.py`가 만드는 `e1_30_800`·`e2_60_800`의 `.h264`를 한 폴더에 넣고 실행합니다.
+1분쯤 걸립니다. 후방 카메라가 같은 회로를 쓰므로 **시험 중에는 후진 기어를 넣지 마세요.** 결과 그림은 `\MD\ite_*.bmp`로 남습니다.
+
+후진 시험: 위 시험이 잘 됐을 때만 `tools/reartest/out/reartest.exe`를 같은 폴더에 넣고 실행합니다. **차를 세우고 브레이크를 밟은 채로** 화면 아래
+노란 안내에 따라 R에 5초쯤 두었다가 P로 돌립니다. 1단계(1번)는 회로를 쓰지 않고 카메라가 켜지는 시간만 재고, 2단계(5번)는 60fps 영상을
+트는 중에 같은 것을 합니다. 1단계에서 여유가 100ms보다 짧으면 2단계는 하지 않습니다. 결과는 화면과 `\MD\cplink_log.txt`에 나옵니다.
+
 앱에 넣기: `build.bat`이 `cpdec.dll`, `cpusbd.dll`, 키 후크 `MatMessage.dll`을 `cpview_typhon.exe` 안에 넣습니다. 앱이 켜질 때 `\Storage Card`에
 풀어 놓으므로 USB로 따로 옮길 것이 없습니다. 디코더를 고쳤다면 `build.sh` 다음에 `build.bat`을 다시 돌리세요.
 

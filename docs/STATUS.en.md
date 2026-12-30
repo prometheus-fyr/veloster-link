@@ -47,6 +47,34 @@ Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed o
   car confirmed it. Bypassing it is not a goal; do not watch video while driving. Why:
   [DRIVING-LOCKOUT](DRIVING-LOCKOUT.en.md).
 
+### The 60 fps test (on the unit)
+Measured with `itetest` on 30 and 31 December 2026. The clip is 6 s of a scrolling list and 4 s of a map, without dongle and sound.
+
+| 800x480 | Decoding (list / map) | Pictures drawn | Latest picture | Processor left |
+|---|---|---|---|---|
+| Old way, 30 fps | 11.5 / 25.4 ms, plus about 11 ms of drawing | list 180/180, map 86/120 | 79 ms | 20% |
+| **New way, 30 fps** | 12.4 / 26.1 ms | **300/300** | 34 ms | **45%** |
+| New way, 60 fps | 16.8 / 26.1 ms | 600/600, but falling behind | list 0.2 s, map 2.5 s | 0% |
+
+- **The app uses the new way at 30.** Scrolling no longer wobbles, and to the eye it is clearly better than the old way. The wobble came
+  from the processor drawing while the screen was being read out.
+- **Why not 60.** It could not be told from 30 by eye, and with no processor time left sound and USB might suffer. The 60 clip did move
+  unevenly (2 or 3 pixels a picture), so the comparison was not entirely fair.
+- **The screen itself is fast enough.** It refreshes every 16.07 ms (62 times a second).
+- **Smaller pictures are blurred.** 640x384 ran at 60 with none of 240 pictures late (21% left), but enlarged to 800 it is soft. So are
+  650x384 and 600x360.
+- **The converter stopped once**, when 800x480 was cut into strips of 32 pixels at a ratio of 33/32. The unit had to be restarted. That
+  method is gone.
+- **Reverse gear.** In `reartest` the converter was free at least 327 ms before the camera all five times. The new `reartest` (v5), which
+  uses the layer, has not been run yet.
+
+### Fixed: stuck on our screen after starting with a USB stick
+- **Seen** on v21: now and then our screen came up first and no button changed it until the stick was pulled.
+- **Cause:** with `upgrade.lgu` on the stick the launcher asks about the update and locks all keys until it is answered. When the app took
+  the screen over at that moment, it covered the question.
+- **Fix:** the app stays behind everything while there is a notice. From v22 on; reproduced and fixed in the emulator, ★unverified on the unit.
+- **With v21:** do not leave the file on the stick under the name `upgrade.lgu` unless you are about to flash.
+
 ## Built (compiles+links; on-unit validation pending)
 One app, `cpview`, holds the whole path. The dongle link starts by itself with the app.
 - `app/cplink/`
@@ -62,7 +90,20 @@ One app, `cpview`, holds the whole path. The dongle link starts by itself with t
 - `tools/isvdeploy`: one-tap install of the hook
 - `tools/cpushtest`: hardware decoder connection check
 - `tools/cpdectest`: software decoder correctness and speed
+- `tools/itetest`: colours by the chip (ITE) and pictures that change as a whole; the results are under "The 60 fps test" above
+- `tools/reartest`: does it get out of the way of the rear camera, which uses the same hardware, in time? On the unit all five times were good (free at least 327 ms before the camera)
 - `tools/mictest`: microphone, without the dongle
+
+### New way of showing pictures (implemented, goes in with the next flash)
+From v22 on. Checked on the unit with the test program; ★unverified inside the app.
+- **Normally** `cpdec.dll` decodes, the chip converts the picture into a buffer that is not visible, and the display changes over to it at
+  a refresh. The phone is asked for 800x480 at 30, as before.
+- **Reverse gear:** the app looks for it right before each conversion, and uses the converter again only when the camera has been off for
+  half a second. In between it draws the old way.
+- **When something fails** (no layer, no converter, no answer) it draws the old way. A converter that did not answer is left alone until
+  the next start.
+- **Memory:** converter, layer and about 12 MB of video memory are held only while a phone is connected. The stock film player uses the same.
+- **Off:** start with a stick that holds `cpview_nolayer.txt`, then swap in the dongle: the old way until the next start.
 
 ### Day/night switching (implemented, goes in with the next flash)
 The hook decides day or night by the same rule as the stock screens and tells the app, which sends the dongle the night (16)
@@ -82,6 +123,9 @@ Not in the v21 now on the unit; from v22 on. All of it is ★unverified on the u
 - Software decoder: 90 pictures each of Main, High and High 8×8 are bit-identical to ffmpeg. `cpdec.dll` itself
   gives the PC's checksum for the first 6 pictures in a MIPS emulator. Emulator timing says nothing about speed.
 - `cpvideo`: waiting for an IDR, session reset and recovery from a full queue, in the emulator.
+- The new way of showing pictures in `cpvideo`: hiding and showing, reverse gear (while playing, on a still picture, for long), a camera signal
+  that fails, a converter that does not answer, no layer, no memory, a second session. No conversion at the same time as the camera's,
+  nothing drawn into a visible buffer, all memory given back.
 - `cplink`: against a fake dongle: greeting order, split headers, resync after garbage, oversize messages, audio
   announcements, a cable pulled out. The night state goes out in the greeting and when a phone connects, the last value
   wins when it changes during a session, and it survives a reconnect.
@@ -101,6 +145,7 @@ whether cpview is on screen:
 - **MODE** → not intercepted (stays the source switch).
 
 ## Remaining — without a dongle
+- [ ] **`reartest` (v5) once before flashing** — does the camera come up properly in reverse while the layer is in use? Flash v22 only after `GOOD`.
 - [ ] Check the app that draws right into the screen memory: nothing broken when the volume bar or another screen comes up on top,
   or after reversing. If there is trouble, start with a stick that has a file
   `cpview_gdi.txt`, then swap in the dongle: until the next start the old way of drawing is used.
@@ -108,6 +153,8 @@ whether cpview is on screen:
 ## Remaining — dongle (CarlinKit)
 Talking to the dongle was only checked in an emulator on the PC (★unverified on the unit). With the unit on, swap the USB
 stick for the dongle and press DMB.
+- [ ] **New way of showing pictures** — scrolling does not wobble, the volume display is seen on top, the picture is back after reverse gear.
+  If the screen stays black, switch it off with `cpview_nolayer.txt`.
 - [ ] **Screen change** — it moves on from `Connect the dongle - waiting...`
 - [ ] **Whole session** — connecting sets `cp_vlink`, and the phone's picture, sound and touch work
 - [ ] **Key blocking (swallow)** — during a session LG does not also act on voice, call or SWC track

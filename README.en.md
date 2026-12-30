@@ -33,6 +33,8 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). On the unit it loads and joins the USB stack; a real dongle is not yet verified. |
 | [`third_party/`](third_party) | Code taken from other projects, under its original licence. |
 | [`tools/cpdectest/`](tools/cpdectest) | Test probe: is the software decoder right and fast enough on the unit? No dongle needed. |
+| [`tools/itetest/`](tools/itetest) | Test probe: do colour conversion and scaling by the chip make 60 fps possible? No dongle needed. |
+| [`tools/reartest/`](tools/reartest) | Test probe: does that hardware get free in time for the rear camera, which uses it too? Tried with the reverse gear. |
 | [`tools/cpusbtest/`](tools/cpusbtest) | Test probe: tries the dongle driver step by step, without flashing. |
 | [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |

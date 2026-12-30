@@ -59,6 +59,15 @@ one folder on the USB stick and start `cpdectest.exe` from the file explorer. Th
 `\MD\cplink_log.txt`. `sum ok` means it is correct; `ms/picture` (decode + colour + copy) must be well below 33 for 30 pictures
 a second.
 
+60 fps test: put `tools/itetest/out/itetest.exe`, `cpdec_t.dll` and the `.h264` of `e1_30_800` and `e2_60_800` (made by `make_demo.py`) into one folder and start it.
+It takes about a minute.
+The rear camera uses the same hardware: **do not shift into reverse while it runs.** The pictures it made are kept as `\MD\ite_*.bmp`.
+
+Reverse gear test: only when the test above went well, start `tools/reartest/out/reartest.exe` from the same folder. **Stand still with the foot
+on the brake**, and as the yellow line at the bottom says, shift to R for about 5 seconds and back to P. Step 1 (once) does not use the
+converter and only measures how long the camera takes to come on; step 2 (five times) is the same while a 60 fps clip plays. With less than
+100 ms to spare in step 1, step 2 is left out. The result is on the screen and in `\MD\cplink_log.txt`.
+
 For the app: `build.bat` puts `cpdec.dll`, `cpusbd.dll` and the key hook `MatMessage.dll` inside `cpview_typhon.exe`, which unpacks them to
 `\Storage Card` when it starts, so nothing has to be carried over by USB. After changing the decoder run `build.sh`, then
 `build.bat` again.

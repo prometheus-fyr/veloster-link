@@ -5,7 +5,7 @@
 #include "picsum.h"
 #include "rects.h"
 
-#define CPDEC_ABI 4             /* keep in step with cpdec.h */
+#define CPDEC_ABI 5             /* keep in step with cpdec.h */
 
 typedef struct {                /* in front of the decoder's memory */
     H264 *d;
@@ -91,6 +91,8 @@ int cpdec_update(void *v, void *dst, int stride, int *box) {
 }
 
 void cpdec_forget(void *v) { ((Dec *)v)->all = 1; }
+
+const H264Pic *cpdec_pic(void *v) { return h264_pic(((Dec *)v)->d); }
 
 unsigned cpdec_sum(void *v, unsigned seed) {
     const H264Pic *p = h264_pic(((Dec *)v)->d);

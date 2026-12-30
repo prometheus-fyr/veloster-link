@@ -1,5 +1,7 @@
 /*
- * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night, the car's position, faster picture.
+ * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night, the car's position. The picture changes as a
+ *   whole (chip's colour converter + a layer of the display, see cpvideo.c) instead of being drawn into what can be seen. Stays
+ *   behind the launcher's full screen notices (the question about an update on the USB stick).
  *
  * --- v21 ---
  * cpview.exe v21 - boots straight into operation; the one switch left is \MD\cpview_off.txt (all stop, checked first).
@@ -98,6 +100,8 @@
 #define CMD_HIDE                  0x0c
 #define CMD_DISPLAY_ON_SOUND_ON   0x0d
 #define CMD_DISPLAY_OFF_SOUND_ON  0x0f
+#define CMD_NOTICE_ON             0x12   /* a full screen notice comes up, such as the one about an update on the stick */
+#define CMD_NOTICE_OFF            0x13
 #define CMD_RGEAR_ON              0x1f
 #define CMD_RGEAR_OFF             0x20
 #define CMD_SLEEP_MODE            0x24
@@ -479,11 +483,37 @@ static BOOL CALLBACK enumCb(HWND h, LPARAM lp)
     return TRUE;
 }
 
+/* The launcher locks all keys until its notice has been answered. With our window on top of it nobody could, and the unit seemed
+ * stuck on our screen until the stick was pulled (v21 and before: when the notice came while we were taking the screen over). */
+#define NOTICE_MS 10000                 /* the notice's program needs a few seconds until its window is there */
+static DWORD g_noticeAt = 0;            /* when the launcher announced it, 0 = none */
+static int   g_low = 0;                 /* our window is behind all others for it */
+static int noticeUp(void)
+{
+    HWND a = FindWindow(L"abraham", NULL);                       /* the update program */
+    if (a && IsWindowVisible(a)) return 1;
+    if (g_noticeAt && GetTickCount() - g_noticeAt >= NOTICE_MS) g_noticeAt = 0;
+    return g_noticeAt != 0;
+}
+
+/* to the front - or behind everything while there is a notice */
 static void raiseSelf(HWND h)
 {
+    if (!g_passive && noticeUp()) {
+        if (!g_low) LG(L"  notice of the launcher: staying behind it\r\n");
+        g_low = 1;
+        SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
+    if (g_low) LG(L"  notice gone: back to the front\r\n");
+    g_low = 0;
     SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     SetForegroundWindow(h);
 }
+
+/* now and then: the launcher may have told somebody else that a notice came or went */
+static void noticeCheck(HWND h) { if (g_armed && !g_killed && !g_passive && IsWindowVisible(h) && noticeUp() != g_low) raiseSelf(h); }
 
 /* send a cmd to kronos (slot mode only). wParam=(aux<<24)|(cmd<<16)|(src<<8)|len. */
 static void sendToKronos(unsigned int cmd)
@@ -525,6 +555,7 @@ static const WCHAR *cmdName(unsigned int c)
     case 0x0a: return L"FIRST_GUI";    case 0x0b: return L"SHOW";
     case 0x0c: return L"HIDE";         case 0x0d: return L"DISPLAY_ON";
     case 0x0f: return L"DISPLAY_OFF";  case 0x15: return L"SHOW_OK";
+    case 0x12: return L"NOTICE_ON";    case 0x13: return L"NOTICE_OFF";
     case 0x16: return L"HIDE_OK";      case 0x17: return L"DISP_ON_OK";
     case 0x19: return L"DISP_OFF_OK";  case 0x1e: return L"SLEEP_OK";
     case 0x1f: return L"RGEAR_ON";     case 0x20: return L"RGEAR_OFF";
@@ -544,7 +575,11 @@ static const WCHAR *srcName(unsigned int s)
 
 /* window first, then the picture: the reverse camera must not wait for a decoder */
 static void screenOff(HWND h) { ShowWindow(h, SW_HIDE); cpvideo_show(0); videoStop(); }
-static void screenOn(HWND h)  { ShowWindow(h, SW_SHOW); cpvideo_show(1); }
+static void screenOn(HWND h)
+{
+    if (!g_passive && noticeUp()) { ShowWindow(h, SW_SHOWNA); raiseSelf(h); } else ShowWindow(h, SW_SHOW);
+    cpvideo_show(1);
+}
 
 /* finger on the window -> dongle. 1 = the session took it */
 static int touch(HWND h, int action, LPARAM lp)
@@ -576,6 +611,8 @@ static void onKronosCmd(HWND h, unsigned int cmd)
     case CMD_HIDE:                 g_wasShown = 0; screenOff(h); sendToKronos(ACK_HIDE_OK); break;          /* keep audio playing */
     case CMD_DISPLAY_ON_SOUND_ON:  screenOn(h); grabAudio(); sendToKronos(ACK_DISPLAY_ON_OK); videoStart(h); break;
     case CMD_DISPLAY_OFF_SOUND_ON: screenOff(h); sendToKronos(ACK_DISPLAY_OFF_OK); break;                   /* keep audio playing */
+    case CMD_NOTICE_ON:            g_noticeAt = GetTickCount() | 1; if (IsWindowVisible(h)) raiseSelf(h); break;
+    case CMD_NOTICE_OFF:           g_noticeAt = 0; if (IsWindowVisible(h)) raiseSelf(h); break;
     case CMD_RGEAR_ON:             if (IsWindowVisible(h)) g_wasShown = 1; screenOff(h); break;             /* remember foreground state; keep audio */
     case CMD_RGEAR_OFF:            if (g_wasShown) { g_wasShown = 0; screenOn(h); raiseSelf(h); grabAudio(); videoStart(h); } break;  /* restore ONLY if we owned the screen before reverse */
     case CMD_SLEEP_MODE:           screenOff(h); sendToKronos(ACK_SLEEP_MODE_CONFIRM); break;
@@ -625,7 +662,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_PAINT:              paint(h); return 0;
     case WM_TIMER:
         if (wp == 1) { LG(L"auto-exit timer\r\n"); PostQuitMessage(0); return 0; }
-        if (wp == LOG_TIMER_ID) { logTimer(); return 0; }
+        if (wp == LOG_TIMER_ID) { logTimer(); noticeCheck(h); return 0; }
         if (wp == POLL_TIMER_ID) {
             /* AUTO-ARM by default, kill-file FIRST (v8: no arm file - boot straight into operation).
              * A \MD\cpview_off.txt still forces inert. Wait for \MD to mount (so the kill file is

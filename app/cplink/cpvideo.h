@@ -1,7 +1,10 @@
 /*
  * cpvideo - dongle video on our window.
- *   software  cpdec.dll (app/cpdec) -> RGB565 -> BitBlt. The normal path: it decodes what a CarPlay
- *             dongle sends (High, 8x8 transform) and needs no overlay.
+ *   software  cpdec.dll (app/cpdec) decodes what a CarPlay dongle sends (High, 8x8 transform). The normal path.
+ *             The chip turns the picture into RGB (cpite) in a layer of the display that changes as a whole
+ *             (cplayer). Where that is not possible, or while the rear camera needs the converter (cprear):
+ *             the processor draws into the screen (cpscreen) or the window. A file cpview_nolayer.txt on \MD at
+ *             power-on leaves the chip out altogether.
  *   hardware  cppush -> Alchemy decoder + renderer. It does not decode the 8x8 transform (checked on
  *             the unit), so it is only used when a file cpview_hw.txt exists on \MD or \Storage Card,
  *             for experiments with plainer streams.

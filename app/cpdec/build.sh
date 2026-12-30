@@ -19,6 +19,6 @@ CF="--target=mipsel-unknown-none-elf -march=mips32 -mabi=32 -msoft-float -mno-ab
 "$CLANG" $CF -O2 -Wall -Wextra -c y2r.c -o out/y2r.o
 "$CLANG" $CF -c y2r_mips.S -o out/y2r_mips.o
 "$CLANG" $CF -Wall -Wextra -c cpdec_dll.c -o out/cpdec_dll.o
-ex=(); for e in abi need open decode size update forget sum mended; do ex+=(--export "cpdec_$e"); done
+ex=(); for e in abi need open decode size update forget pic sum mended; do ex+=(--export "cpdec_$e"); done
 python3 -I $T/tools/celd.py -o out/cpdec.dll --dll --entry DllEntry "${ex[@]}" --order $T/decoder/h264.order --map out/cpdec.map \
   out/h264_mips.o out/h264sw.o out/y2r.o out/y2r_mips.o out/cpdec_dll.o

@@ -30,6 +30,8 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | [`app/cpusbd/`](app/cpusbd) | 동글용 USB 커널 드라이버(`cpusbd.dll`, `CPD1:`). 유닛에서는 USB 스택 등록까지 확인했고 실제 동글은 미검증입니다. |
 | [`third_party/`](third_party) | 다른 프로젝트에서 가져온 코드(원 라이선스 유지). |
 | [`tools/cpdectest/`](tools/cpdectest) | 테스트 프로브. 소프트웨어 디코더가 유닛에서 정확하고 충분히 빠른지 동글 없이 잽니다. |
+| [`tools/itetest/`](tools/itetest) | 테스트 프로브. 색 변환과 확대를 칩의 하드웨어에 맡겨 60fps가 되는지 동글 없이 잽니다. |
+| [`tools/reartest/`](tools/reartest) | 테스트 프로브. 그 하드웨어를 함께 쓰는 후방 카메라에 제때 비켜 주는지 후진 기어로 확인합니다. |
 | [`tools/cpusbtest/`](tools/cpusbtest) | 테스트 프로브. 동글 드라이버를 플래시 없이 단계별로 시험합니다. |
 | [`tools/cpvid/`](tools/cpvid) | 테스트 프로브. 온유닛 H.264 디코드·렌더를 확인하고 어떤 디코더·렌더러를 쓰는지 보고합니다. |
 | [`tools/audiotest/`](tools/audiotest) | 테스트 프로브. 활성 소스를 바꿔가며 톤을 재생해, 우리 PCM이 앰프로 가는 소스를 찾습니다. |

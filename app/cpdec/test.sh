@@ -11,6 +11,6 @@ one() {
   if "$F" -v error -i $C/$1.h264 -fps_mode passthrough -f rawvideo -pix_fmt yuv420p - </dev/null | cmp -s - "$W/$1.yuv"; then w="identical to ffmpeg"; else w=DIFFERENT; touch "$W/bad"; fi
   echo "$1: $w ($t)"; echo "${t##*0x}" > $C/$1.sum          # cpdectest compares the unit's result with this
 }
-for f in c1_main c2_high8x8 c3_high4x4 c4_intra8x8 c5_60fps $([ -f $C/carplay.h264 ] && echo carplay); do one $f & done; wait
+for f in c1_main c2_high8x8 c3_high4x4 c4_intra8x8 c5_60fps c6_60_720 c7_60_640 $([ -f $C/carplay.h264 ] && echo carplay); do one $f & done; wait
 [ ! -e "$W/bad" ] || bad=1
 exit $bad
