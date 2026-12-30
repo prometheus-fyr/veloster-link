@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """make_clips.py [OUTDIR] - makes the test clips for cpdectest and checks what is in them. Needs ffmpeg with libx264.
 
-All clips show the same 800x480 pictures (60 moving, then 30 times the last one) and differ only in the H.264 tools used:
+c1 to c3 show the same 800x480 pictures (60 moving, then 30 times the last one) and differ only in the H.264 tools used:
   c1_main.h264      Main, CABAC, no 8x8 transform   - the plain case
   c2_high8x8.h264   High, CABAC, 8x8 transform      - what a CarPlay dongle sends; the unit's own decoder does not take it
   c3_high4x4.h264   High, CABAC, no 8x8 transform   - the case in between
+  c4_intra8x8.h264  a zoom into a fractal, 30 pictures that change everywhere: much 8x8, about the hardest thing to decode
+  c5_60fps.h264     as c2, but 60 pictures a second and all of them moving; cpdectest plays it at that speed
 A real capture can be added by hand as carplay.h264 (raw Annex-B). Copy the files next to cpdectest.exe."""
 import collections
 import os
@@ -15,10 +17,14 @@ import sys
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 SRC = "testsrc2=s=800x480:r=30:d=2,tpad=stop_mode=clone:stop=30"
 COMMON = "bframes=0:slices=1:threads=1:repeat-headers=1:weightp=0:ref=1:keyint=30:min-keyint=30:scenecut=0"
+ZOOM = "mandelbrot=s=800x480:r=30:maxiter=300"
+FAST = "testsrc2=s=800x480:r=60:d=2"
 CLIPS = [  # name, profile, x264 options, profile_idc, entropy_coding_mode_flag, transform_8x8_mode_flag
     ("c1_main", "main", "cabac=1", 77, 1, None),
     ("c2_high8x8", "high", "cabac=1:8x8dct=1", 100, 1, 1),
     ("c3_high4x4", "main", "cabac=1", 100, 1, None),
+    ("c5_60fps", "high", "cabac=1:8x8dct=1", 100, 1, 1),
+    ("c4_intra8x8", "high", "cabac=1:8x8dct=1:analyse=i8x8,p8x8", 100, 1, 1),
 ]
 
 
@@ -52,7 +58,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     for name, prof, opt, idc, cabac, t8 in CLIPS:
         p = os.path.join(OUT, name + ".h264")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", SRC, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-profile:v", prof,
+        src, count = {"c4_intra8x8": (ZOOM, "30"), "c5_60fps": (FAST, "120")}.get(name, (SRC, "90"))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", src, "-frames:v", count, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-profile:v", prof,
                         "-level", "3.1", "-b:v", "3M", "-maxrate", "4M", "-bufsize", "2M", "-x264-params", opt + ":" + COMMON, "-f", "h264", p], check=True)
         if name == "c3_high4x4":
             main_to_high(p)
@@ -65,8 +72,8 @@ def main():
         if h["slice_type"] & {1, 6}:
             sys.exit(name + ": has B pictures")
         n = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", p], capture_output=True, text=True).stdout.strip()
-        if n != "90":
-            sys.exit("%s: %s pictures instead of 90" % (name, n))
+        if n != count:
+            sys.exit("%s: %s pictures instead of %s" % (name, n, count))
         print("%-12s profile %d  cabac %d  8x8 %s  %s pictures  %d bytes" % (name, idc, cabac, "yes" if t8 else "no", n, os.path.getsize(p)))
 
 

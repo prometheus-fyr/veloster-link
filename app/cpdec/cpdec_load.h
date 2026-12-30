@@ -1,4 +1,4 @@
-/* finds cpdec.dll (beside the exe, then on the internal flash, then on the USB stick) */
+/* finds cpdec.dll (beside the exe, there also as cpdec_t.dll, then on the internal flash, then on the USB stick) */
 #ifndef CPDEC_LOAD_H
 #define CPDEC_LOAD_H
 #include <windows.h>

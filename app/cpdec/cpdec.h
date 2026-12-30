@@ -10,8 +10,10 @@
 #ifndef CPDEC_H
 #define CPDEC_H
 
-#define CPDEC_ABI  2            /* raised whenever a signature below changes */
+#define CPDEC_ABI  4            /* raised whenever a signature below changes */
 #define CPDEC_PAD  4096         /* bytes that must stay readable behind the input */
+#define CPDEC_RECTS 24          /* most rectangles update() returns */
+#define CPDEC_BOX  (4 * CPDEC_RECTS + 1)
 
 typedef struct {
     int      (*abi)(void);
@@ -22,9 +24,10 @@ typedef struct {
     int      (*decode)(void *d, const unsigned char *annexb, int len);
     int      (*size)(void *d);                      /* w<<16 | h of the last picture, 0 = none */
     /* Brings dst (the last picture, top-down RGB565) up to date: converts only the 16x16 blocks that changed since the
-     * last call with the same dst, so nobody else may draw on it. box = x0,y0,x1,y1 around them. Returns the number
-     * of blocks, -1 = no picture. dst holds whole blocks: round its height up to 16. */
+     * last call with the same dst, so nobody else may draw on it. box (CPDEC_BOX ints) = x0,y0,x1,y1 of each rectangle
+     * that holds changes, its last number = blocks converted. Returns the number of rectangles, -1 = no picture. dst holds whole blocks: round its height up to 16. */
     int      (*update)(void *d, void *dst, int stride, int *box);
+    void     (*forget)(void *d);                    /* the next update() converts everything: dst was drawn over */
     unsigned (*sum)(void *d, unsigned seed);        /* checksum, same as "host" on a PC */
     int      (*mended)(void *d);                    /* pictures repaired so far */
 } cpdec_api_t;

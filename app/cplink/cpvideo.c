@@ -3,6 +3,7 @@
 #include <objbase.h>
 #include "cpvideo.h"
 #include "cppush.h"
+#include "cpscreen.h"
 #include "cplog.h"
 #include "../cpdec/cpdec_load.h"
 
@@ -32,6 +33,11 @@ static void *g_bits;
 static int   g_stride;
 static int   g_whole = 1;               /* the window lacks more than the last change: copy everything (g_dLock) */
 static DWORD g_wholeAt;
+static int   g_direct;                  /* the screen memory can be drawn into (worker only) */
+static int   g_stale = 1;               /* the bitmap does not hold the picture (g_dLock) */
+static volatile LONG g_redraw;          /* the window wants the picture again */
+
+static int exists(const WCHAR *p) { return GetFileAttributes(p) != 0xFFFFFFFF; }
 
 static void askKey(void)
 {
@@ -117,28 +123,52 @@ int cpvideo_paint(HDC dc)
     int ok = 0;
     if (!g_ready || !g_dec) return 0;
     EnterCriticalSection(&g_dLock);
-    if (g_pic) { BitBlt(dc, 0, 0, g_w, g_h, g_mdc, 0, 0, SRCCOPY); ok = 1; }
+    if (g_pic) {
+        ok = 1;
+        if (!g_stale) BitBlt(dc, 0, 0, g_w, g_h, g_mdc, 0, 0, SRCCOPY);
+        else { InterlockedExchange((LPLONG)&g_redraw, 1); SetEvent(g_ev); }     /* the worker has the picture */
+    }
     LeaveCriticalSection(&g_dLock);
     return ok;
 }
 
-static void draw(void)
+/* is our window hidden, or anything (volume bar, another screen) on top of it? Drawing into the screen memory is not clipped */
+static int covered(void)
 {
-    HDC dc; int b[4], n; DWORD now;
+    HWND w = g_wnd; RECT r; int i;
+    if (!IsWindowVisible(w) || !GetWindowRect(w, &r) || r.left || r.top || r.right < g_w || r.bottom < g_h) return 1;
+    for (i = 0; i < 100 && (w = GetWindow(w, GW_HWNDPREV)) != NULL; i++)
+        if (IsWindowVisible(w) && GetWindowRect(w, &r) && r.left < r.right && r.top < r.bottom
+            && r.left < g_w && r.top < g_h && r.right > 0 && r.bottom > 0) return 1;
+    return i == 100;
+}
+
+/* the last picture to the window. all: also what has not changed */
+static void draw(int all)
+{
+    HDC dc; int b[CPDEC_BOX], n, i; DWORD now = GetTickCount(); LONG pitch; void *scr;
     EnterCriticalSection(&g_dLock);
-    if (g_api.size(g_dec) == ((g_w << 16) | g_h) && (n = g_api.update(g_dec, g_bits, g_stride, b)) >= 0) {
+    if (all || now - g_wholeAt >= 1000) g_whole = 1;        /* once a second in case something else drew on the screen */
+    if (g_api.size(g_dec) == ((g_w << 16) | g_h)) {
         if (!g_reset) InterlockedExchange((LPLONG)&g_pic, 1);
-        if (g_show && g_pic) {
-            /* only what changed; everything once a second in case something else drew on the screen */
-            now = GetTickCount();
-            if (g_whole || now - g_wholeAt >= 1000) { b[0] = b[1] = 0; b[2] = g_w; b[3] = g_h; n = 1; }
+        if (!g_show || !g_pic) g_stale = g_whole = 1;       /* nobody sees it: no colours, no copying */
+        else if (g_direct && !covered() && (scr = cpscreen_lock(&pitch)) != NULL) {
+            if (g_whole) g_api.forget(g_dec);
+            n = g_api.update(g_dec, scr, (int)pitch, b);
+            cpscreen_unlock();
+            g_stale = 1;
+            if (n >= 0 && g_whole) { g_whole = 0; g_wholeAt = now; }
+            if (covered()) { g_whole = 1; InvalidateRect(NULL, NULL, TRUE); }   /* came up while we drew: may have lost pixels */
+        } else if ((n = g_api.update(g_dec, g_bits, g_stride, b)) >= 0) {
+            g_stale = 0;
+            if (g_whole) { b[0] = b[1] = 0; b[2] = g_w; b[3] = g_h; n = 1; }
             dc = n ? GetDC(g_wnd) : NULL;
             if (dc) {
-                if (b[2] - b[0] == g_w && b[3] - b[1] == g_h) { g_whole = 0; g_wholeAt = now; }
-                BitBlt(dc, b[0], b[1], b[2] - b[0], b[3] - b[1], g_mdc, b[0], b[1], SRCCOPY);
+                if (g_whole) { g_whole = 0; g_wholeAt = now; }
+                for (i = 0; i < 4 * n; i += 4) BitBlt(dc, b[i], b[i + 1], b[i + 2] - b[i], b[i + 3] - b[i + 1], g_mdc, b[i], b[i + 1], SRCCOPY);
                 ReleaseDC(g_wnd, dc);
             }
-        } else g_whole = 1;
+        }
     }
     LeaveCriticalSection(&g_dLock);
 }
@@ -149,6 +179,7 @@ static DWORD WINAPI worker(LPVOID arg)
     DWORD hwTry = 0, t0 = 0, n = 0, busy = 0;
     (void)arg;
     if (!g_dec) CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    else if (!exists(L"\\MD\\cpview_gdi.txt")) g_direct = cpscreen_open(g_w, g_h);
     for (;;) {
         int off = 0, len = 0, key = 0, more = 0, r = 0, resetNow, stale;
         WaitForSingleObject(g_ev, INFINITE);
@@ -162,13 +193,14 @@ static DWORD WINAPI worker(LPVOID arg)
             LeaveCriticalSection(&g_qLock);
             if (resetNow && !g_dec) { cppush_stop(); hwUp = 0; hwBad = 0; hwTried = 0; }
             if (!g_dec && hwUp && shown != g_show) { shown = g_show; cppush_show(shown); }
+            if (g_dec && InterlockedExchange((LPLONG)&g_redraw, 0) && g_pic) draw(1);
             if (!more) break;
 
             t = GetTickCount();
             if (g_dec) {
                 r = g_api.decode(g_dec, g_buf + off, len);
                 /* behind schedule: decode everything, but draw only every 4th picture until caught up */
-                if (r > 0) { if (more > 2 && undrawn < 3) undrawn++; else { undrawn = 0; draw(); } }
+                if (r > 0) { if (more > 2 && undrawn < 3) undrawn++; else { undrawn = 0; draw(0); } }
             } else {
                 r = -1;
                 if (!hwUp && key && (!hwTried || t - hwTry > 5000)) {
@@ -195,8 +227,6 @@ static DWORD WINAPI worker(LPVOID arg)
     }
 }
 
-static int exists(const WCHAR *p) { return GetFileAttributes(p) != 0xFFFFFFFF; }
-
 int cpvideo_init(HWND wnd, int w, int h, void (*needKey)(void))
 {
     struct { BITMAPINFOHEADER h; DWORD mask[3]; } bi; HDC dc; HANDLE t; int hw = 0;
@@ -207,7 +237,7 @@ int cpvideo_init(HWND wnd, int w, int h, void (*needKey)(void))
     if (!g_buf || !g_ev) return -1;
     InitializeCriticalSection(&g_qLock); InitializeCriticalSection(&g_dLock);
 
-    if (exists(L"\\MD\\cpview_hw.txt") || exists(L"\\Storage Card\\cpview_hw.txt")) hw = 1;
+    if (exists(L"\\MD\\cpview_hw.txt")) hw = 1;
     else if (cpdec_load(&g_api)) {
         memset(&bi, 0, sizeof(bi));
         bi.h.biSize = sizeof(bi.h); bi.h.biWidth = w; bi.h.biHeight = -((h + 15) & ~15);  /* the decoder writes whole 16x16 blocks */

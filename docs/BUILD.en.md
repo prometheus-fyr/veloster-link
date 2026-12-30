@@ -37,14 +37,14 @@ Finds out whether the unit's microphone records (for Siri and calls), without th
    log.
 
 ### Reading the car's position (`gpsprobe.exe`)
-Only reads the position the unit hands to its navigation. It touches neither the GPS port nor any setting. Park with a clear
-view of the sky.
-1. Wait until the stock navigation is up and shows where you are.
-2. Put `tools/gpsprobe/out/gpsprobe.exe` on the USB stick and start it from the file explorer. It ends after 3 minutes, or at
+Reads the position the unit hands to its navigation. It touches neither the GPS port nor any setting. The unit only updates the
+position once the navigation has asked for it, so if none comes for 3 seconds (without a map the navigation never asks) the probe asks in its
+place and takes the request back when it ends. Park with a clear view of the sky.
+1. Put `tools/gpsprobe/out/gpsprobe.exe` on the USB stick and start it from the file explorer. It ends after 5 minutes, or at
    once when you tap the screen.
-3. At `POSITION FOUND`, compare the latitude and longitude on the screen with a phone. The log is `gpsprobe_log.txt` on the
-   stick. As it may be passed on, it keeps the position only to 0.1 degree (about 10 km) and gives movement in metres from the
-   first position.
+2. At `POSITION FOUND`, compare the latitude and longitude on the screen with a phone. The log is `gpsprobe_log.txt` on the
+   stick. The screen also gives degrees, minutes and seconds, as a phone's compass does. The log holds the exact position, so do
+   not pass it on.
 
 ### Software decoder (`cpdec.dll`)
 The decoder is GNU C plus MIPS32 assembly, which eVC4 cannot build, so it is a DLL of its own. It needs a clang with the
@@ -54,7 +54,7 @@ bash app/cpdec/build.sh                    # -> app/cpdec/out/cpdec.dll
 python3 tools/cpdectest/make_clips.py      # test clips (ffmpeg + libx264)
 bash app/cpdec/test.sh                     # bit for bit against ffmpeg, on the PC
 ```
-Measuring on the unit: put `cpdectest.exe`, `cpdec.dll` and the `.h264` and `.sum` files of `tools/cpdectest/out/` into
+Measuring on the unit: put `cpdectest.exe`, `cpdec_t.dll` (`cpdec.dll` under another name: with the same name CE hands out the one the app has open) and the `.h264` and `.sum` files of `tools/cpdectest/out/` into
 one folder on the USB stick and start `cpdectest.exe` from the file explorer. The result is on the screen and in
 `\MD\cplink_log.txt`. `sum ok` means it is correct; `ms/picture` (decode + colour + copy) must be well below 33 for 30 pictures
 a second.

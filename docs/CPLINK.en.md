@@ -55,16 +55,23 @@ to the registry nor to flash.
 6. Commands 3 (car icon) and 14 (put away) ask for the car's own screen. Only while cpview is on screen, the launcher gets the
    message of its own MAP key.
 7. Phase (`0x03`) 0 ends the session: keys, sound and microphone are let go as if the cable had been pulled.
-8. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
+8. The car's position: `cpgps` sends it every second during a CarPlay session. The format is in [VEHICLE-DATA](VEHICLE-DATA.en.md).
+9. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
 
 ## Video
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
-(checked on the unit). `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+(checked on the unit). Its driver takes Baseline (66) and Main (77) only and reports anything else as "not supported by
+MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+- Only 16×16 blocks that changed get their colours converted, and only up to 24 rectangles around the changes are copied to
+  the screen. The conversion is `y2r_mips.S` (MIPS assembly).
+- With nothing on top of the window the picture goes right into the screen memory (`cpscreen`). As soon as any other window
+  overlaps, GDI does the drawing, so that window is not painted over. While the app is hidden it only decodes. A file
+  `cpview_gdi.txt` on the USB stick switches direct drawing off.
 - When decoding falls behind, it goes on decoding but skips drawing; when the queue is full it starts over at the next
   key picture.
 - For reverse gear or another source the window is hidden first. Drawing goes to an ordinary window, so there is no
   overlay problem.
-- With a file `cpview_hw.txt` on the USB stick or in `\Storage Card` the hardware path (`cppush`) is used instead, for
+- With a file `cpview_hw.txt` on the USB stick at power-on the hardware path (`cppush`) is used instead, for
   experiments with streams without the 8×8 transform.
 
 ## Logs

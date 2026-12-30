@@ -1,5 +1,5 @@
 /*
- * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night.
+ * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night, the car's position, faster picture.
  *
  * --- v21 ---
  * cpview.exe v21 - boots straight into operation; the one switch left is \MD\cpview_off.txt (all stop, checked first).
@@ -85,6 +85,7 @@
 #include "../cplink/cplink.h"   /* dongle transport (cpusb) + CarlinKit protocol, compiled INTO cpview */
 #include "../cplink/cpaudio.h"  /* waveOut PCM sink */
 #include "../cplink/cpmic.h"     /* microphone */
+#include "../cplink/cpgps.h"     /* the car's position */
 #include "../cplink/cpvideo.h"  /* dongle video: software decoder DLL or the Alchemy decoder */
 
 #define IPC_MSG        0x8096
@@ -364,6 +365,7 @@ static void cb_audio(const unsigned char *d, int n, int rate, int ch, void *c)
 }
 static void micSink(const void *pcm, int len, int rate, void *c) { (void)c; cplink_send_mic(&g_lk, pcm, len, rate); }
 static void cb_mic(int rate, void *c) { (void)c; cpmic_set(rate, micSink, NULL); }
+static void gpsSink(const char *s, int n, void *c) { (void)c; cplink_send_gnss(&g_lk, s, n); }
 static void cb_hostui(void *c)        { (void)c; PostMessage(g_hwnd, WM_HOSTUI, 0, 0); }
 static void cb_plugged(int on, cp_mode_t m, void *c)
 {
@@ -371,6 +373,7 @@ static void cb_plugged(int on, cp_mode_t m, void *c)
     LG(L"  link: %s mode=%d\r\n", on ? L"PLUGGED" : L"UNPLUGGED", (int)m);
     if (g_cpEvt) { if (on) SetEvent(g_cpEvt); else ResetEvent(g_cpEvt); }   /* session live -> hook intercepts keys */
     if (!on) { cpvideo_reset(); cpaudio_close(); }
+    cpgps_set(on && m == CP_MODE_CARPLAY, gpsSink, NULL);
     PostMessage(g_hwnd, WM_SESSION, on, 0);       /* tone, amp and standby page belong to the window's thread */
 }
 static DWORD WINAPI linkThread(LPVOID p)

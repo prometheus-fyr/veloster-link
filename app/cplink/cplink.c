@@ -76,6 +76,17 @@ int cplink_send_mic(cplink_t *lk, const void *pcm, int len, int rate)
     return sendMsg(lk, CP_AUDIO, b, CP_AUDIO_SUBHDR + len);
 }
 
+/* Android Auto gets none: the dongle is known to spoil the time stamps there */
+int cplink_send_gnss(cplink_t *lk, const char *nmea, int len)
+{
+    unsigned char b[TX_MAX];
+    if (!lk->plugged || lk->mode != CP_MODE_CARPLAY || len < 0 || 4 + len > 1024) return -1;
+    if (!len) return InterlockedExchange((LPLONG)&lk->gnss, 0) ? cplink_send_command(lk, CPCMD_GNSS_STOP) : 0;
+    if (!InterlockedExchange((LPLONG)&lk->gnss, 1)) cplink_send_command(lk, CPCMD_GNSS_START);
+    put32(b, (DWORD)len); memcpy(b + 4, nmea, len);
+    return sendMsg(lk, CP_GNSS, b, 4 + len);
+}
+
 static DWORD clamp10k(int v) { return (DWORD)(v < 0 ? 0 : v > 10000 ? 10000 : v); }
 
 int cplink_send_touch(cplink_t *lk, int action, int x, int y)
@@ -118,7 +129,7 @@ static DWORD unixTime(void)
  * complete the dongle restarts itself every ~13 s. */
 static int greet(cplink_t *lk, const cp_open_t *c)
 {
-    unsigned char p[28]; char js[160]; int n = 0, i, rc = 0;
+    unsigned char p[28]; char js[220]; int n = 0, i, rc = 0;
     static const DWORD cmds[] = { CPCMD_WIFI_ON, CPCMD_WIFI_5G, CPCMD_MIC, CPCMD_AUDIO_OFF };
     /* AUDIO_OFF (23): the dongle must not play over its own radio; sound comes to us over USB */
 
@@ -131,7 +142,8 @@ static int greet(cplink_t *lk, const cp_open_t *c)
     rc |= sendFileNum(lk, "/tmp/hand_drive_mode", 0); Sleep(20);
     rc |= sendFileNum(lk, "/tmp/charge_mode", 1); Sleep(20);
     rc |= cplink_send_file(lk, "/etc/box_name", "Veloster", 8); Sleep(20);
-    sprintf(js, "{\"mediaDelay\":300,\"syncTime\":%lu,\"androidAutoSizeW\":%lu,\"androidAutoSizeH\":%lu}",
+    sprintf(js, "{\"mediaDelay\":300,\"syncTime\":%lu,\"androidAutoSizeW\":%lu,\"androidAutoSizeH\":%lu,"
+            "\"gps\":1,\"GNSSCapability\":3}",         /* the car's position: allowed, as GPGGA + GPRMC */
             (unsigned long)unixTime(), (unsigned long)c->width, (unsigned long)c->height);
     rc |= sendMsg(lk, CP_BOXSETTINGS, js, (int)strlen(js)); Sleep(20);
     for (i = 0; i < (int)(sizeof(cmds) / sizeof(cmds[0])); i++) { rc |= cplink_send_command(lk, cmds[i]); Sleep(20); }
@@ -199,7 +211,9 @@ static void setMic(cplink_t *lk)
 
 static void setPlugged(cplink_t *lk, int on)
 {
-    LONG was = InterlockedExchange((LPLONG)&lk->plugged, on);
+    LONG was;
+    if (!on || !lk->plugged) InterlockedExchange((LPLONG)&lk->gnss, 0);
+    was = InterlockedExchange((LPLONG)&lk->plugged, on);
     if (was != on || !on) { lk->micSiri = lk->micCall = 0; lk->micFormat = 5; setMic(lk); }     /* nobody listens yet, or any more */
     if (was != on && lk->cb.on_plugged) lk->cb.on_plugged(on, lk->mode, lk->cb.ctx);
 }

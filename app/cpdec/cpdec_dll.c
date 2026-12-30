@@ -3,8 +3,9 @@
 #include "h264sw.h"
 #include "yuv565.h"
 #include "picsum.h"
+#include "rects.h"
 
-#define CPDEC_ABI 2             /* keep in step with cpdec.h */
+#define CPDEC_ABI 4             /* keep in step with cpdec.h */
 
 typedef struct {                /* in front of the decoder's memory */
     H264 *d;
@@ -58,32 +59,38 @@ int cpdec_size(void *v) {
 }
 
 /* Colour conversion costs more than decoding on this unit, so only blocks whose pixels differ from what is already in
- * dst are converted. dst must not be drawn on by anyone else. box: x0, y0, x1, y1 around them. */
+ * dst are converted. dst must not be drawn on by anyone else. box: see cpdec.h. */
 int cpdec_update(void *v, void *dst, int stride, int *box) {
     Dec *c = (Dec *)v; const H264Pic *p = h264_pic(c->d); const unsigned *id = h264_ids(c->d);
-    unsigned *s = c->seen; int x, y, bw, bh, n = 0, all;
-    box[0] = box[1] = box[2] = box[3] = 0;
+    unsigned *s = c->seen; int x, y, bw, bh, n = 0, blocks = 0, all;
+    box[4 * RMAX] = 0;
     if (!p || p->w > c->w || p->h > c->h) return -1;
     bw = (p->w + 15) >> 4; bh = (p->h + 15) >> 4;
     all = c->all || c->dst != dst || c->stride != stride;
     c->all = 0; c->dst = dst; c->stride = stride;
-    box[0] = bw; box[1] = bh;
-    for (y = 0; y < bh; y++)
+    for (y = 0; y < bh; y++) {
+        int from = -1, to = 0;
         for (x = 0; x < bw; x++, id += 4, s += 3) {
             if (!all && s[0] == id[0] && s[1] == id[1] && s[2] == id[2]) continue;
             s[0] = id[0]; s[1] = id[1]; s[2] = id[2];
-            y2r_block(p, x, y, dst, stride); n++;
-            if (x < box[0]) box[0] = x;
-            if (y < box[1]) box[1] = y;
-            if (x >= box[2]) box[2] = x + 1;
-            box[3] = y + 1;
+            y2r_block(p, x, y, dst, stride); blocks++;
+            if (from >= 0 && x - to > RWASTE) { n = rects_add(box, n, from, to, y); from = -1; }
+            if (from < 0) from = x;
+            to = x + 1;
         }
-    if (!n) box[0] = box[1] = 0;
-    box[0] <<= 4; box[1] <<= 4; box[2] <<= 4; box[3] <<= 4;
-    if (box[2] > p->w) box[2] = p->w;
-    if (box[3] > p->h) box[3] = p->h;
+        if (from >= 0) n = rects_add(box, n, from, to, y);
+    }
+    for (x = 0; x < n; x++) {
+        int *b = box + 4 * x;
+        b[0] <<= 4; b[1] <<= 4; b[2] <<= 4; b[3] <<= 4;
+        if (b[2] > p->w) b[2] = p->w;
+        if (b[3] > p->h) b[3] = p->h;
+    }
+    box[4 * RMAX] = blocks;
     return n;
 }
+
+void cpdec_forget(void *v) { ((Dec *)v)->all = 1; }
 
 unsigned cpdec_sum(void *v, unsigned seed) {
     const H264Pic *p = h264_pic(((Dec *)v)->d);

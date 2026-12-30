@@ -36,11 +36,11 @@ Siri와 통화에 쓸 유닛 마이크가 녹음되는지 동글과 플래시 �
 4. USB의 `mictest.wav`를 들어 보고 `mictest_log.txt`를 확인합니다. 목소리가 녹음된 파일이니 남에게 줄 때는 로그만 주세요.
 
 ### 차량 위치 읽기 (`gpsprobe.exe`)
-유닛이 내비게이션에 주는 위치를 읽기만 합니다. GPS 포트도 설정도 건드리지 않습니다. 하늘이 보이는 곳에 세워 두고 하세요.
-1. 순정 내비게이션이 켜져 지도에 현재 위치가 나올 때까지 기다립니다.
-2. `tools/gpsprobe/out/gpsprobe.exe`를 USB에 넣고 파일 탐색기에서 실행합니다. 3분 뒤 저절로 끝나고, 화면을 누르면 바로 끝납니다.
-3. `POSITION FOUND`가 나오면 화면의 위도·경도를 폰 지도와 비교합니다. 로그는 USB의 `gpsprobe_log.txt`에 있습니다. 로그는 남에게 줄 수
-   있으므로 위치를 0.1도(약 10km)까지만 남기고, 움직임은 처음 위치에서 몇 미터인지로 적습니다.
+유닛이 내비게이션에 주는 위치를 읽습니다. GPS 포트도 설정도 건드리지 않습니다. 유닛은 내비가 요청해야 위치를 올리므로, 지도가
+없어 내비가 요청하지 않으면 3초 뒤 프로브가 대신 요청하고 끝날 때 취소합니다. 하늘이 보이는 곳에 세워 두고 하세요.
+1. `tools/gpsprobe/out/gpsprobe.exe`를 USB에 넣고 파일 탐색기에서 실행합니다. 5분 뒤 저절로 끝나고, 화면을 누르면 바로 끝납니다.
+2. `POSITION FOUND`가 나오면 화면의 위도·경도를 폰 지도와 비교합니다. 로그는 USB의 `gpsprobe_log.txt`에 있습니다. 폰 나침반과
+   비교하기 쉽게 도·분·초로도 보여 줍니다. 로그에는 정확한 위치가 남으니 남에게 주지 마세요.
 
 ### 소프트웨어 디코더 (`cpdec.dll`)
 디코더는 GNU C와 MIPS32 어셈블리라 eVC4로는 빌드할 수 없습니다. 그래서 별도 DLL로 만듭니다. `mipsel` 타깃이 있는
@@ -50,7 +50,7 @@ bash app/cpdec/build.sh                    # -> app/cpdec/out/cpdec.dll
 python3 tools/cpdectest/make_clips.py      # 테스트 클립 (ffmpeg + libx264)
 bash app/cpdec/test.sh                     # PC에서 ffmpeg와 비트 단위 비교
 ```
-유닛에서 재기: `cpdectest.exe`, `cpdec.dll`, `tools/cpdectest/out/`의 `.h264`·`.sum`을 USB의 한 폴더에 넣고 파일
+유닛에서 재기: `cpdectest.exe`, `cpdec_t.dll`(이름만 바꾼 `cpdec.dll`. 같은 이름이면 CE가 앱이 쓰는 것을 다시 준다), `tools/cpdectest/out/`의 `.h264`·`.sum`을 USB의 한 폴더에 넣고 파일
 탐색기에서 `cpdectest.exe`를 실행합니다. 결과는 화면과 `\MD\cplink_log.txt`에 나옵니다. `sum ok`면 정확하고,
 `ms/picture`(decode + colour + copy)가 33보다 넉넉히 작아야 초당 30장이 됩니다.
 

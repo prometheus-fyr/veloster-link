@@ -11,12 +11,14 @@ if [ -z "${CLANG:-}" ]; then
 fi
 [ -n "${CLANG:-}" ] || { echo "no clang with the mipsel target found"; exit 1; }
 mkdir -p out
+./fast.sh
 CF="--target=mipsel-unknown-none-elf -march=mips32 -mabi=32 -msoft-float -mno-abicalls -fno-pic -mno-gpopt -G0 -ffreestanding -fno-builtin -fshort-wchar
  -mno-check-zero-division -Os -ffunction-sections -fdata-sections -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -I$T/decoder"
-"$CLANG" $CF -w $(tr -d '\r' < $T/decoder/h264.flags) -c $T/decoder/h264sw.c -o out/h264sw.o
+"$CLANG" $CF -w $(tr -d '\r' < $T/decoder/h264.flags) -I. -c out/h264fast.c -o out/h264sw.o
 "$CLANG" $CF -c $T/decoder/h264_mips.S -o out/h264_mips.o
-"$CLANG" $CF -O2 -c $T/decoder/yuv565.c -o out/yuv565.o
+"$CLANG" $CF -O2 -Wall -Wextra -c y2r.c -o out/y2r.o
+"$CLANG" $CF -c y2r_mips.S -o out/y2r_mips.o
 "$CLANG" $CF -Wall -Wextra -c cpdec_dll.c -o out/cpdec_dll.o
-ex=(); for e in abi need open decode size update sum mended; do ex+=(--export "cpdec_$e"); done
+ex=(); for e in abi need open decode size update forget sum mended; do ex+=(--export "cpdec_$e"); done
 python3 -I $T/tools/celd.py -o out/cpdec.dll --dll --entry DllEntry "${ex[@]}" --order $T/decoder/h264.order --map out/cpdec.map \
-  out/h264_mips.o out/h264sw.o out/yuv565.o out/cpdec_dll.o
+  out/h264_mips.o out/h264sw.o out/y2r.o out/y2r_mips.o out/cpdec_dll.o

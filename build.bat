@@ -20,13 +20,13 @@ set "FAIL="
 
 echo === app\cplink (dongle transport + protocol + sinks; linked into cpview and cpushtest) ===
 pushd "%ROOT%app\cplink" & if not exist out mkdir out
-for %%M in (cpusb cplink cpaudio cpmic cppush cplog cpvideo) do clmips.exe %CFLAGS% /Foout\%%M.obj %%M.c || set FAIL=1
+for %%M in (cpusb cplink cpaudio cpmic cppush cplog cpscreen cpgps cpvideo) do clmips.exe %CFLAGS% /Foout\%%M.obj %%M.c || set FAIL=1
 popd
 pushd "%ROOT%app\cpdec" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\cpdec_load.obj cpdec_load.c || set FAIL=1
 popd
 rem cpdec.dll itself is made by app\cpdec\build.sh (clang, in WSL/Linux/macOS); see docs\BUILD(.en).md
-set "CPLINK=%ROOT%app\cplink\out\cpusb.obj %ROOT%app\cplink\out\cplink.obj %ROOT%app\cplink\out\cpaudio.obj %ROOT%app\cplink\out\cpmic.obj %ROOT%app\cplink\out\cppush.obj %ROOT%app\cplink\out\cplog.obj %ROOT%app\cplink\out\cpvideo.obj %ROOT%app\cpdec\out\cpdec_load.obj"
+set "CPLINK=%ROOT%app\cplink\out\cpusb.obj %ROOT%app\cplink\out\cplink.obj %ROOT%app\cplink\out\cpaudio.obj %ROOT%app\cplink\out\cpmic.obj %ROOT%app\cplink\out\cppush.obj %ROOT%app\cplink\out\cplog.obj %ROOT%app\cplink\out\cpscreen.obj %ROOT%app\cplink\out\cpgps.obj %ROOT%app\cplink\out\cpvideo.obj %ROOT%app\cpdec\out\cpdec_load.obj"
 
 echo === app\cpusbd (kernel driver for the dongle, CPD1:) ===
 pushd "%ROOT%app\cpusbd" & if not exist out mkdir out
@@ -71,8 +71,8 @@ popd
 
 echo === tools\cpdectest (software decoder: right and fast enough on the unit?) ===
 pushd "%ROOT%tools\cpdectest" & if not exist out mkdir out
-clmips.exe %CFLAGS% /Foout\cpdectest.obj cpdectest.c && link.exe %LFLAGS% /OUT:out\cpdectest.exe out\cpdectest.obj "%ROOT%app\cpdec\out\cpdec_load.obj" "%ROOT%app\cplink\out\cplog.obj" coredll.lib corelibc.lib || set FAIL=1
-if exist "%ROOT%app\cpdec\out\cpdec.dll" copy /y "%ROOT%app\cpdec\out\cpdec.dll" out\ >nul
+clmips.exe %CFLAGS% /Foout\cpdectest.obj cpdectest.c && link.exe %LFLAGS% /OUT:out\cpdectest.exe out\cpdectest.obj "%ROOT%app\cplink\out\cpscreen.obj" "%ROOT%app\cpdec\out\cpdec_load.obj" "%ROOT%app\cplink\out\cplog.obj" coredll.lib corelibc.lib || set FAIL=1
+if exist "%ROOT%app\cpdec\out\cpdec.dll" copy /y "%ROOT%app\cpdec\out\cpdec.dll" out\cpdec_t.dll >nul
 popd
 
 echo === tools\cpusbtest (step-by-step check of the dongle driver) ===

@@ -28,6 +28,21 @@ Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed o
 - **Reverse-gear restore** — after reverse the app comes back only if it was on screen before.
 - **Background audio** — sound starts when DMB is selected, goes on under the navigation and settings screens, and yields to
   radio/USB.
+- **Microphone recording** — `mictest` recorded a voice at 16 kHz, from the device the stock voice recognition uses. Sending it to
+  the dongle is not verified yet.
+- **Software decoder speed** — all three clips bit-exact, about 23 ms per picture on average (decode 13 + colour 5 + copy 5.5), down
+  from 28 ms. That is within 30 fps (33 ms), but the slowest pictures take 52 to 69 ms, and 60 fps is out of reach. A clip that
+  keeps changing everywhere takes 68 ms.
+- **Drawing right into the screen memory** — DirectDraw opens it (800x480, RGB565). A whole picture takes 14 ms instead of 25 ms
+  by way of a bitmap; only what changed takes 4.6 ms, so about 17.5 ms a picture with decoding. At 30 fps 1 to 2 of 90 pictures
+  are more than 33 ms late now, it was 51 to 63. A clip that keeps changing everywhere still falls behind.
+- **60 fps is out of reach** — the 60 fps clip (`c5_60fps`) takes about 23 ms a picture (decode 15.7 + drawing directly 7.6): all 120
+  pictures miss the 16.7 ms. At 30 fps only 3 to 5 of 90 pictures take longer than 33 ms. The app asks for 30. 45 fps (22.2 ms)
+  is out of reach too, and would not fit a 60 Hz screen evenly.
+- **The car's GPS position** — arrives without map and navigation once `gpsprobe` asks for it: 12 satellites about 2 seconds after
+  the request, about 5 updates a second, heading within 1 degree of a phone. The datum is taken to be WGS84: against a phone the GPS
+  value is about 60 m off and the dead-reckoning (DR) one about 25 m (the phone shows whole seconds, and the times differ); Bessel
+  would be hundreds of metres off. While the car stands still the values do not change.
 - **The driving-video lockout does not engage** — the analysis said it would go away with the stock DMB app, and the
   car confirmed it. Bypassing it is not a goal; do not watch video while driving. Why:
   [DRIVING-LOCKOUT](DRIVING-LOCKOUT.en.md).
@@ -86,11 +101,9 @@ whether cpview is on screen:
 - **MODE** → not intercepted (stays the source switch).
 
 ## Remaining — without a dongle
-- [ ] Check recording with `mictest` ([BUILD](BUILD.en.md))
-- [ ] Measure the speed of the improved software decoder with `cpdectest`
-  - It is bit-exact on the unit for all three clips.
-  - Before the change a picture took 13 ms to decode + 16.5 ms to convert, tight for 30 fps (33 ms). Now only changed blocks
-    are converted and copied.
+- [ ] Check the app that draws right into the screen memory: nothing broken when the volume bar or another screen comes up on top,
+  or after reversing. If there is trouble, start with a stick that has a file
+  `cpview_gdi.txt`, then swap in the dongle: until the next start the old way of drawing is used.
 
 ## Remaining — dongle (CarlinKit)
 Talking to the dongle was only checked in an emulator on the PC (★unverified on the unit). With the unit on, swap the USB
@@ -106,13 +119,14 @@ stick for the dongle and press DMB.
 - [ ] **Microphone** — Siri understands, the other side of a call hears you and no echo
 - [ ] **The car's screen** — the car icon in CarPlay opens the map and the sound goes on
 - [ ] **BT-defer** — while BT is playing, SWC track goes to BT, not CarPlay
+- [ ] **Car position** — during a CarPlay session the DR position goes out every second. Does the map follow where the phone has
+  poor GPS (underground, tunnels)? The dongle reads its setting (`GNSSCapability`) when a phone connects, so it may have to be
+  unplugged and plugged in once.
 - [ ] **Day/night switching** — CarPlay changes its look, after flashing a build that has it
 
 Afterwards swap back to the USB stick, wait about 30 s and read `saved_cpview_log.txt` and `saved_cplink_log.txt`. The hook
 only logs while a stick is in, so keys pressed while on the dongle are not in its log.
 
 ## Looked into only (unverified on the unit, details: [VEHICLE-DATA](VEHICLE-DATA.en.md))
-- **GPS** — it looks possible to read the position on the unit and send it to the dongle. First step: run `tools/gpsprobe` on the
-  unit and check the values. The phone may still prefer its own GPS.
 - **Climate** — CarPlay supports it, but the stock dongle has no place for it. What is left is cpview drawing it over the
   CarPlay picture itself.

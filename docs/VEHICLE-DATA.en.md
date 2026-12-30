@@ -9,7 +9,7 @@ confirmed on the unit or with a dongle yet.**
 | Data | Reading it on the unit | Sending it to the dongle | State |
 |---|---|---|---|
 | Day/night | yes | commands 16 / 17 | implemented, goes in with the next flash |
-| GPS position | looks possible | message 0x29 | only the read-only probe exists |
+| GPS position | possible | message 0x29 | `cpview` sends it every second (not verified with a dongle) |
 | Climate | looks possible | **no place for it** | only drawing it ourselves is left |
 | Outside temperature | looks possible | no way in found | looked into only |
 | Screen brightness | — | not needed | the unit dims its LCD itself |
@@ -24,12 +24,14 @@ phoenix's DAY/NIGHT/FOG messages, so we do as well. [CPLINK](CPLINK.en.md) says 
 **The unit.** The positioning process (jupiter) reads the GPS receiver, corrects it with the gyro and the speed pulses (dead
 reckoning, DR) and publishes the result in shared memory.
 - It is called `POSITIONINFO`, 0x90 bytes, and is updated only after the navigation has asked for it.
+- The request is message 0x8096 to the jupiter window: sender 0x14 (navigation), command 0x47 for on, 0x48 for off. This
+  switches it on without map and navigation (checked on the unit).
 - The similarly named `POSITIONDRV` (12 bytes) carries the odometer pulses, not the position.
 - jupiter owns the GPS port (COM3); do not open it.
 
 | Offset | Type | Content |
 |---|---|---|
-| 0x00 | u16 | 1 once it has been written |
+| 0x00 | u16 | jupiter sets it to 1 when it writes. On the unit it always read 0 (the navigation probably clears it), so do not rely on it |
 | 0x08 / 0x10 | double | GPS longitude / latitude (degrees × 10⁷) |
 | 0x18 / 0x20 | double | GPS heading (degrees × 10) / speed (m/s × 10) |
 | 0x28 – 0x40 | 4 doubles | DR longitude, latitude, heading, speed (same units) |
@@ -38,12 +40,17 @@ reckoning, DR) and publishes the result in shared memory.
 | 0x74 – 0x7a | u16, 5 × u8 | UTC year, month, day, hour, minute, second |
 | 0x7c / 0x80 | float | HDOP / PDOP |
 
-The coordinates are taken before the conversion to Bessel, so they should be WGS84. `tools/gpsprobe` is there to check that
-against a phone ([BUILD](BUILD.en.md)).
+The coordinates are taken to be WGS84: next to a phone they were within tens of metres ([STATUS](STATUS.en.md)). The DR value was closer
+to the phone than the GPS one.
 
 **The dongle.** Message 0x29 carries a 4-byte length and NMEA sentences (GPGGA, GPRMC), once a second. Command 18 starts it, 19
 stops it. The dongle settings need `gps` and `GNSSCapability` (3) on. One implementation leaves the 4-byte length out, so this
 has to be tried on a real dongle.
+
+**Our app (`cpgps`).** It sends the DR position as GPGGA and GPRMC every second. Right after power-on the DR value is only where the car was
+parked, so it starts once the receiver has had a position. When GPS is lost after that, as in a tunnel, it goes on with quality 6 (dead
+reckoning); when the unit has been silent for 5 seconds, command 19 ends it. Android Auto gets nothing (the dongle is known to spoil the
+time stamps there).
 
 **The limit.** In the one published test we found, the position reached iOS but the phone preferred its own GPS. While the phone
 has good reception there may be little to gain.

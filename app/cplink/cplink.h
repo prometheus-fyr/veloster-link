@@ -39,6 +39,7 @@ typedef struct { DWORD magic; DWORD length; DWORD type; DWORD type_chk; } cp_hdr
 #define CP_CLOSEDONGLE  0x15
 #define CP_MULTITOUCH   0x17
 #define CP_BOXSETTINGS  0x19   /* box->host: JSON settings */
+#define CP_GNSS         0x29   /* host->box: length(u32) + NMEA sentences, the car's position */
 #define CP_MEDIADATA    0x2a   /* box->host: now-playing metadata */
 #define CP_SENDFILE     0x99   /* host->box: a config file (name + content), e.g. /tmp/screen_dpi */
 #define CP_HEARTBEAT    0xAA   /* host->box every ~2s */
@@ -72,6 +73,8 @@ typedef struct {
 #define CPCMD_BOX_MIC      15
 #define CPCMD_NIGHT_ON     16
 #define CPCMD_NIGHT_OFF    17
+#define CPCMD_GNSS_START   18     /* positions follow / no longer do */
+#define CPCMD_GNSS_STOP    19
 #define CPCMD_AUDIO_ON     22
 #define CPCMD_AUDIO_OFF    23
 #define CPCMD_WIFI_24G     24
@@ -102,6 +105,7 @@ typedef struct {
     volatile LONG open;       /* pipe is up: sends are allowed */
     volatile LONG plugged;    /* a phone session is live */
     volatile LONG night;      /* wanted look: 1 = night. Kept across sessions */
+    volatile LONG gnss;       /* this session has been told that positions follow */
     int          micSiri, micCall, micFormat, micRate;   /* who listens; format 5 = 16 kHz, 3 = 8 kHz */
     CRITICAL_SECTION txLock;  /* UI, link and heartbeat threads all send */
     HANDLE       beatThread, beatStop;
@@ -130,6 +134,7 @@ int  cplink_send_command(cplink_t *lk, DWORD value);
 int  cplink_send_heartbeat(cplink_t *lk);
 void cplink_set_night(cplink_t *lk, int on);     /* remembered; goes out now or with the next session */
 int  cplink_send_mic(cplink_t *lk, const void *pcm, int len, int rate);   /* 16-bit mono, at most 1280 bytes */
+int  cplink_send_gnss(cplink_t *lk, const char *nmea, int len);           /* CarPlay sessions only; len 0 = no position any more */
 int  cplink_send_file(cplink_t *lk, const char *name, const void *data, int len);  /* CP_SENDFILE */
 
 #endif /* CPLINK_H */
