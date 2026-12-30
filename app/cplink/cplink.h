@@ -64,10 +64,11 @@ typedef struct {
 /* CP_COMMAND values (node-carplay CommandMapping). The ISV-hook hard keys map to these. */
 #define CPCMD_REC_START    1
 #define CPCMD_REC_STOP     2
-#define CPCMD_REQUEST_UI   3      /* bring the projection UI to front */
+#define CPCMD_HOST_UI      3      /* from the dongle: the car icon was tapped, show the car's own screen */
 #define CPCMD_SIRI         5
 #define CPCMD_MIC          7
 #define CPCMD_KEYFRAME     12     /* ask for a picture that stands on its own (IDR) */
+#define CPCMD_HIDE         14     /* from the dongle: the projection was put away */
 #define CPCMD_BOX_MIC      15
 #define CPCMD_NIGHT_ON     16
 #define CPCMD_NIGHT_OFF    17
@@ -89,6 +90,8 @@ typedef struct {
     void (*on_video)(const unsigned char *h264, int len, void *ctx);
     void (*on_audio)(const unsigned char *pcm, int len, int rate, int ch, void *ctx);
     void (*on_plugged)(int connected, cp_mode_t mode, void *ctx);
+    void (*on_mic)(int rate, void *ctx);         /* the phone listens: 16000 or 8000 Hz; 0 = no longer */
+    void (*on_host_ui)(void *ctx);               /* the phone asks for the car's own screen */
     void *ctx;
 } cplink_cb_t;
 
@@ -99,6 +102,7 @@ typedef struct {
     volatile LONG open;       /* pipe is up: sends are allowed */
     volatile LONG plugged;    /* a phone session is live */
     volatile LONG night;      /* wanted look: 1 = night. Kept across sessions */
+    int          micSiri, micCall, micFormat, micRate;   /* who listens; format 5 = 16 kHz, 3 = 8 kHz */
     CRITICAL_SECTION txLock;  /* UI, link and heartbeat threads all send */
     HANDLE       beatThread, beatStop;
     unsigned char hdr[16];    /* header being collected (survives a read timeout) */
@@ -125,6 +129,7 @@ int  cplink_send_touch(cplink_t *lk, int action, int x, int y);      /* x, y: 0.
 int  cplink_send_command(cplink_t *lk, DWORD value);
 int  cplink_send_heartbeat(cplink_t *lk);
 void cplink_set_night(cplink_t *lk, int on);     /* remembered; goes out now or with the next session */
+int  cplink_send_mic(cplink_t *lk, const void *pcm, int len, int rate);   /* 16-bit mono, at most 1280 bytes */
 int  cplink_send_file(cplink_t *lk, const char *name, const void *data, int len);  /* CP_SENDFILE */
 
 #endif /* CPLINK_H */

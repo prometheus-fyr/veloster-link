@@ -49,7 +49,13 @@ to the registry nor to flash.
    messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
 4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
    otherwise remembers it for the greeting and the next phone connection.
-5. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
+5. Microphone: the dongle's audio announcements switch it (8/9 Siri, 4/5 call). 16 kHz mono (format 5) goes out in pieces of
+   40 ms; when announcement 3 names format 3, as for Android Auto calls, 8 kHz. A call started by Siri begins before Siri ends,
+   so the two are counted apart.
+6. Commands 3 (car icon) and 14 (put away) ask for the car's own screen. Only while cpview is on screen, the launcher gets the
+   message of its own MAP key.
+7. Phase (`0x03`) 0 ends the session: keys, sound and microphone are let go as if the cable had been pulled.
+8. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
 
 ## Video
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends

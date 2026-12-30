@@ -28,6 +28,14 @@ the registry. Do not do this while driving.
 
 Talking to the dongle is the app's job.
 
+### Checking the microphone (`mictest.exe`)
+Finds out whether the unit's microphone records (for Siri and calls), without the dongle and without flashing.
+1. Put `tools/mictest/out/mictest.exe` on the USB stick and start it from the file explorer.
+2. Speak normally for the 5 seconds of `SPEAK NOW`.
+3. It shows the result and ends 10 seconds later, or at once on a tap.
+4. Listen to `mictest.wav` on the stick and look at `mictest_log.txt`. The recording has your voice in it, so pass on only the
+   log.
+
 ### Reading the car's position (`gpsprobe.exe`)
 Only reads the position the unit hands to its navigation. It touches neither the GPS port nor any setting. Park with a clear
 view of the sky.

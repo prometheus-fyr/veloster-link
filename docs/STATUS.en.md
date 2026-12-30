@@ -40,18 +40,28 @@ One app, `cpview`, holds the whole path. The dongle link starts by itself with t
   - `cpvideo`: video queue, feeds the software decoder
   - `cppush`: experimental hardware decoder path
   - `cpaudio`: waveOut audio
+  - `cpmic`: the unit's microphone
   - `cplog`: log
 - `app/cpdec/`: software decoder DLL
 - `tools/cphook`: key hook for the launcher (kronos), `MatMessage.dll`
 - `tools/isvdeploy`: one-tap install of the hook
 - `tools/cpushtest`: hardware decoder connection check
 - `tools/cpdectest`: software decoder correctness and speed
+- `tools/mictest`: microphone, without the dongle
 
 ### Day/night switching (implemented, goes in with the next flash)
 The hook decides day or night by the same rule as the stock screens and tells the app, which sends the dongle the night (16)
 or day (17) command. With the stock setting on "auto" it is night only when the lights are on and the light sensor is dark
 too; a fixed day or night setting is followed. The v21 now on the unit does not have this. Whether CarPlay really goes dark
 is ★unverified (needs the dongle).
+
+### Microphone, the car's screen, end of session (implemented, goes in with the next flash)
+Not in the v21 now on the unit; from v22 on. All of it is ★unverified on the unit.
+- **Microphone** — opened when Siri or a call begins, sent to the dongle, closed at the end. It uses the same device (1) as the
+  stock voice recognition.
+- **The car's screen** — tapping the car icon in CarPlay, or putting CarPlay away, opens the map (as the MAP key does). The sound
+  goes on and DMB brings CarPlay back.
+- **End of session** — phase 0 from the dongle now ends the session (it used to be ignored).
 
 ### Checked on a PC (not on the unit)
 - Software decoder: 90 pictures each of Main, High and High 8×8 are bit-identical to ffmpeg. `cpdec.dll` itself
@@ -60,6 +70,9 @@ is ★unverified (needs the dongle).
 - `cplink`: against a fake dongle: greeting order, split headers, resync after garbage, oversize messages, audio
   announcements, a cable pulled out. The night state goes out in the greeting and when a phone connects, the last value
   wins when it changes during a session, and it survives a reconnect.
+- New in `cplink`: microphone on and off (including a call started by Siri and Android Auto at 8 kHz), the car's screen,
+  phase 0.
+- `cpmic`: with a made-up recorder: no sound lost or mixed up, and it tries again when the device is taken.
 - Key hook: the built `MatMessage.dll`, run in a MIPS emulator, passes 8 day/night cases (state at boot, lights and sensor
   changing, fixed and auto settings and so on).
 
@@ -73,6 +86,7 @@ whether cpview is on screen:
 - **MODE** → not intercepted (stays the source switch).
 
 ## Remaining — without a dongle
+- [ ] Check recording with `mictest` ([BUILD](BUILD.en.md))
 - [ ] Measure the speed of the improved software decoder with `cpdectest`
   - It is bit-exact on the unit for all three clips.
   - Before the change a picture took 13 ms to decode + 16.5 ms to convert, tight for 30 fps (33 ms). Now only changed blocks
@@ -89,6 +103,8 @@ stick for the dongle and press DMB.
   - 308 → end call
   - 301 / 302 → previous / next track
   - 307 → Siri
+- [ ] **Microphone** — Siri understands, the other side of a call hears you and no echo
+- [ ] **The car's screen** — the car icon in CarPlay opens the map and the sound goes on
 - [ ] **BT-defer** — while BT is playing, SWC track goes to BT, not CarPlay
 - [ ] **Day/night switching** — CarPlay changes its look, after flashing a build that has it
 

@@ -36,6 +36,7 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`tools/cpusbtest/`](tools/cpusbtest) | Test probe: tries the dongle driver step by step, without flashing. |
 | [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
+| [`tools/mictest/`](tools/mictest) | Test probe: records from the unit's microphone, without the dongle. |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | Test probe: shows the car position the unit hands to its navigation, read-only. |
 | [`firmware-tools/`](firmware-tools) | `upgrade.lgu` unpack/repack tooling — how the app is installed (package format + key included, for interoperability). |

@@ -13,7 +13,7 @@
 #define CP_VIDEO_SUBHDR 20            /* width, height, flags, length, unknown - then H.264 */
 #define CP_AUDIO_SUBHDR 12            /* format(u32), volume(float), stream(u32) - then PCM */
 #define MAX_PAYLOAD     (1u << 20)    /* a longer length means the header is garbage */
-#define TX_MAX          512
+#define TX_MAX          1536          /* the longest is a piece of microphone sound */
 
 #define BEAT_MS         2000
 #define CONNECT_MS      1000          /* after the greeting: connect to the known phone */
@@ -64,6 +64,16 @@ void cplink_set_night(cplink_t *lk, int on)
 {
     InterlockedExchange((LPLONG)&lk->night, on ? 1 : 0);
     if (lk->plugged) sendNight(lk);
+}
+
+/* format, volume (float 0), stream 3 = microphone, then the samples */
+int cplink_send_mic(cplink_t *lk, const void *pcm, int len, int rate)
+{
+    unsigned char b[TX_MAX];
+    if (!lk->plugged || len <= 0 || CP_AUDIO_SUBHDR + len > TX_MAX) return -1;
+    put32(b, rate == 8000 ? 3 : 5); put32(b + 4, 0); put32(b + 8, 3);
+    memcpy(b + CP_AUDIO_SUBHDR, pcm, len);
+    return sendMsg(lk, CP_AUDIO, b, CP_AUDIO_SUBHDR + len);
 }
 
 static DWORD clamp10k(int v) { return (DWORD)(v < 0 ? 0 : v > 10000 ? 10000 : v); }
@@ -177,9 +187,20 @@ int cplink_open(cplink_t *lk, const cplink_cb_t *cb, cp_mode_t mode, const cp_op
     return 0;
 }
 
+/* link thread only */
+static void setMic(cplink_t *lk)
+{
+    int rate = lk->micSiri ? 16000 : !lk->micCall ? 0 : lk->micFormat == 3 ? 8000 : 16000;
+    if (rate == lk->micRate) return;
+    lk->micRate = rate;
+    cplog("cplink: microphone %d Hz", rate);
+    if (lk->cb.on_mic) lk->cb.on_mic(rate, lk->cb.ctx);
+}
+
 static void setPlugged(cplink_t *lk, int on)
 {
     LONG was = InterlockedExchange((LPLONG)&lk->plugged, on);
+    if (was != on || !on) { lk->micSiri = lk->micCall = 0; lk->micFormat = 5; setMic(lk); }     /* nobody listens yet, or any more */
     if (was != on && lk->cb.on_plugged) lk->cb.on_plugged(on, lk->mode, lk->cb.ctx);
 }
 
@@ -199,6 +220,23 @@ void cplink_close(cplink_t *lk)
 }
 
 /* ---- receiving ---- */
+/* 10/11 music, 6/7 directions, 8/9 Siri, 4/5 call: on/off; 3 = how the phone wants the microphone. A call that Siri
+ * starts begins before Siri ends, so the two are kept apart. */
+static void announcement(cplink_t *lk, int what, DWORD format)
+{
+    cplog("cplink: audio announcement %d (format %u)", what, (unsigned)format);
+    if (!lk->plugged) return;
+    switch (what) {
+    case 3: if (format == 3 || format == 5) lk->micFormat = (int)format; break;
+    case 4: lk->micCall = 1; break;
+    case 5: lk->micCall = 0; lk->micFormat = 5; break;
+    case 8: lk->micSiri = 1; break;
+    case 9: lk->micSiri = 0; break;
+    default: return;
+    }
+    setMic(lk);
+}
+
 static void audio(cplink_t *lk, unsigned char *p, int len)
 {
     /* rate and channels by format number */
@@ -206,7 +244,7 @@ static void audio(cplink_t *lk, unsigned char *p, int len)
         { 0, 0 }, { 44100, 2 }, { 44100, 2 }, { 8000, 1 }, { 48000, 2 }, { 16000, 1 }, { 24000, 1 }, { 16000, 2 } };
     DWORD f; int n = len - CP_AUDIO_SUBHDR;
     if (n <= 0) return;
-    if (n == 1) { cplog("cplink: audio announcement %d", p[CP_AUDIO_SUBHDR]); return; }  /* 10/11 music, 6/7 directions, 8/9 Siri, 4/5 call: on/off */
+    if (n == 1) { announcement(lk, p[CP_AUDIO_SUBHDR], get32(p)); return; }
     if (n == 4) return;                                                                   /* volume ramp, no samples */
     f = get32(p);
     if (f < 1 || f > 7) { cplog("cplink: unknown audio format %u", (unsigned)f); return; }
@@ -235,11 +273,18 @@ static void dispatch(cplink_t *lk, DWORD type, unsigned char *p, int len)
         cplog("cplink: UNPLUGGED");
         setPlugged(lk, 0);
         break;
-    case CP_COMMAND:
-        cplog("cplink: dongle command %u", len >= 4 ? (unsigned)get32(p) : 0u);
+    case CP_PHASE:                                          /* 7 = connecting, 8 = running, 0 = over: the dongle has ended it */
+        if (len < 4) break;
+        cplog("cplink: phase %u", (unsigned)get32(p));
+        if (get32(p) == 0) setPlugged(lk, 0);
         break;
+    case CP_COMMAND: {
+        DWORD cmd = len >= 4 ? get32(p) : 0;
+        cplog("cplink: dongle command %u", (unsigned)cmd);
+        if ((cmd == CPCMD_HOST_UI || cmd == CPCMD_HIDE) && lk->plugged && lk->cb.on_host_ui) lk->cb.on_host_ui(lk->cb.ctx);
+        break; }
     default:
-        break;                                              /* phase, names, versions, now playing */
+        break;                                              /* names, versions, now playing */
     }
 }
 

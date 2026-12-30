@@ -13,6 +13,7 @@ confirmed on the unit or with a dongle yet.**
 | Climate | looks possible | **no place for it** | only drawing it ourselves is left |
 | Outside temperature | looks possible | no way in found | looked into only |
 | Screen brightness | — | not needed | the unit dims its LCD itself |
+| Volume | — | not needed | the unit does it at the amplifier; telling the phone too could lower it twice |
 
 ## Day/night
 With the display setting on "auto" the launcher (kronos) takes it as night when **the lights are on and the light sensor is dark

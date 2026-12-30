@@ -1,4 +1,7 @@
 /*
+ * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night.
+ *
+ * --- v21 ---
  * cpview.exe v21 - boots straight into operation; the one switch left is \MD\cpview_off.txt (all stop, checked first).
  *   There are no arm files: with the dongle in the only USB port there is no stick to put them on. The exe carries
  *   cpdec.dll and cpusbd.dll and puts them on \Storage Card itself. The test tone is gone.
@@ -81,6 +84,7 @@
 #include <control.h>   /* IVideoWindow / IMediaControl */
 #include "../cplink/cplink.h"   /* dongle transport (cpusb) + CarlinKit protocol, compiled INTO cpview */
 #include "../cplink/cpaudio.h"  /* waveOut PCM sink */
+#include "../cplink/cpmic.h"     /* microphone */
 #include "../cplink/cpvideo.h"  /* dongle video: software decoder DLL or the Alchemy decoder */
 
 #define IPC_MSG        0x8096
@@ -343,7 +347,9 @@ static HWND          g_hwnd = NULL;       /* cpview main window; the dongle vide
 static int           g_wasShown = 0;    /* was cpview foreground before reverse gear? (RGEAR restore) */
 static HANDLE        g_cpEvt = NULL;     /* "cp_vlink" named event; the kronos ISV hook reads it to gate key interception */
 static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
-#define WM_SESSION   (WM_APP + 0x21)     /* link thread -> window: wp = 1 session live, 0 = over */
+/* our own messages, clear of the key hook's (WM_APP + 0x20..0x24, see tools/cphook) */
+#define WM_SESSION   (WM_APP + 0x31)     /* link thread -> window: wp = 1 session live, 0 = over */
+#define WM_HOSTUI    (WM_APP + 0x32)     /* link thread -> window: show the car's own screen */
 
 static void needKey(void) { cplink_send_command(&g_lk, CPCMD_KEYFRAME); }
 static void cb_video(const unsigned char *d, int n, void *c)
@@ -356,6 +362,9 @@ static void cb_audio(const unsigned char *d, int n, int rate, int ch, void *c)
     (void)c;
     cpaudio_feed(d, n, rate, ch, 16);     /* PCM -> waveOut (amp already on our source via grabAudio) */
 }
+static void micSink(const void *pcm, int len, int rate, void *c) { (void)c; cplink_send_mic(&g_lk, pcm, len, rate); }
+static void cb_mic(int rate, void *c) { (void)c; cpmic_set(rate, micSink, NULL); }
+static void cb_hostui(void *c)        { (void)c; PostMessage(g_hwnd, WM_HOSTUI, 0, 0); }
 static void cb_plugged(int on, cp_mode_t m, void *c)
 {
     (void)c;
@@ -369,6 +378,7 @@ static DWORD WINAPI linkThread(LPVOID p)
     cplink_cb_t cb; cp_open_t cfg;
     (void)p;
     cb.on_video = cb_video; cb.on_audio = cb_audio; cb.on_plugged = cb_plugged; cb.ctx = NULL;
+    cb.on_mic = cb_mic; cb.on_host_ui = cb_hostui;
     memset(&cfg, 0, sizeof(cfg));
     cfg.width = 800; cfg.height = 480; cfg.fps = 30;
     cfg.format = 5; cfg.packetMax = 49152; cfg.iBoxVersion = 2; cfg.phoneWorkMode = 2;
@@ -482,6 +492,22 @@ static void sendToKronos(unsigned int cmd)
     wp = ((cmd & 0xFF) << 16) | (((DWORD)g_slotIdx & 0xFF) << 8);
     PostMessage(k, IPC_MSG, (WPARAM)wp, (LPARAM)0);
     LG(L"  tx cmd=0x%02X -> kronos\r\n", cmd);
+}
+
+/* The phone wants the car's own screen: the map, as if the MAP key had been pressed. This is the message kronos sends itself
+ * for a key on the panel (command 0x33, two bytes: key, state), so everything it checks for a real key is checked here too
+ * (power, reverse camera, lock). It answers with HIDE, the sound goes on, and DMB brings CarPlay back. */
+#define KRONOS_KEY_WP  ((0x33 << 16) | (6 << 8) | 2)
+#define KEY_MAP        10
+static void showCarScreen(HWND h)
+{
+    static DWORD last = 0; DWORD now = GetTickCount(); HWND k;
+    if (g_passive || !IsWindowVisible(h) || (last && now - last < 2000)) return;   /* both commands may come for one tap */
+    k = FindWindow(NULL, KRONOS_NAME);
+    if (!k) return;
+    last = now;
+    PostMessage(k, IPC_MSG, (WPARAM)KRONOS_KEY_WP, (LPARAM)KEY_MAP);
+    LG(L"  phone asks for the car's screen -> MAP key\r\n");
 }
 
 /* --- v7 diagnostic decoders: name every kronos command + source index, timestamp every event,
@@ -643,6 +669,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (wp) { videoStop(); if (IsWindowVisible(h)) grabAudio(); }
         InvalidateRect(h, NULL, TRUE);
         return 0;
+    case WM_HOSTUI:             showCarScreen(h); return 0;
     case WM_ACTIVATE:           LG(L"WM_ACTIVATE active=0x%04X\r\n", (DWORD)(wp & 0xFFFF)); break;
     case WM_KILLFOCUS:          LG(L"WM_KILLFOCUS\r\n"); break;
     /* capture any hard-key / SWC / rotary that arrives as a real Windows key message (the other
@@ -700,7 +727,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     g_t0 = GetTickCount();
     readSlotConfig();
     GetLocalTime(&st);
-    LG(L"\r\n======== cpview v21 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
+    LG(L"\r\n======== cpview v22 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
        g_passive ? L"DEV/PASSIVE(no kronos)" : L"CITIZEN(auto-arm, kill-file first)", g_slotName, g_slotIdx);
 

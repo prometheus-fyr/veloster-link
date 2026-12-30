@@ -33,6 +33,7 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | [`tools/cpusbtest/`](tools/cpusbtest) | 테스트 프로브. 동글 드라이버를 플래시 없이 단계별로 시험합니다. |
 | [`tools/cpvid/`](tools/cpvid) | 테스트 프로브. 온유닛 H.264 디코드·렌더를 확인하고 어떤 디코더·렌더러를 쓰는지 보고합니다. |
 | [`tools/audiotest/`](tools/audiotest) | 테스트 프로브. 활성 소스를 바꿔가며 톤을 재생해, 우리 PCM이 앰프로 가는 소스를 찾습니다. |
+| [`tools/mictest/`](tools/mictest) | 테스트 프로브. 유닛 마이크 녹음을 동글 없이 확인합니다. |
 | [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브. USB 스택과 DirectShow, 실행 프로세스를 읽기 전용으로 덤프합니다. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | 테스트 프로브. 유닛이 내비게이션에 주는 차량 위치를 읽기 전용으로 보여 줍니다. |
 | [`firmware-tools/`](firmware-tools) | `upgrade.lgu` 언패킹·리패킹 도구. 앱을 설치하는 방법이고, 상호운용을 위해 패키지 포맷과 키를 넣었습니다. |
