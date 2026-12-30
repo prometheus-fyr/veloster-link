@@ -76,15 +76,8 @@ CarPlay, while BT is playing); 9) day/night switching (after flashing a build th
 Afterwards swap back to the USB stick, wait about 30 s and read `saved_cpview_log.txt` and `saved_cplink_log.txt`. The hook
 only logs while a stick is in, so keys pressed while on the dongle are not in its log.
 
-## Looked into only (not implemented, unverified on the unit)
-- **GPS** — possible. The unit's positioning process (jupiter) publishes latitude, longitude, speed, heading and
-  dead-reckoning values in the shared memory `POSITIONINFO`, so they can be read without touching the GPS port. It updates
-  them only after the stock navigation has asked for them. The dongle takes a position in message 0x29 (4-byte length + NMEA
-  sentences). In the one published test we found, it reached iOS but the phone still preferred its own GPS. The read-only
-  probe `tools/gpsprobe` is written and was checked in an emulator on the PC; running it on the unit is what is left
-  ([BUILD](BUILD.en.md)).
-- **Climate** — CarPlay on iOS 26 and later can exchange vehicle state (`vehicleStateProtocol`).
-  [carplay-ultra-lite](https://github.com/SafariForest/carplay-ultra-lite-gen5w) turns it on by hooking the CarPlay receiver
-  built into its head unit. Here the dongle owns the CarPlay session and its protocol has no climate message, so that
-  method is not open to us. The climate values do arrive on the unit, in the shared memory `DatcRcvSharedMemory`, so cpview
-  drawing them over the CarPlay picture itself looks possible.
+## Looked into only (unverified on the unit, details: [VEHICLE-DATA](VEHICLE-DATA.en.md))
+- **GPS** — it looks possible to read the position on the unit and send it to the dongle. First step: run `tools/gpsprobe` on the
+  unit and check the values. The phone may still prefer its own GPS.
+- **Climate** — CarPlay supports it, but the stock dongle has no place for it. What is left is cpview drawing it over the
+  CarPlay picture itself.

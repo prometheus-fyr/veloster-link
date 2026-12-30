@@ -43,6 +43,6 @@
 
 끝나면 USB로 바꿔 꽂고 30초쯤 뒤 `saved_cpview_log.txt`와 `saved_cplink_log.txt`를 본다. 후크는 USB가 있을 때만 기록하므로 동글을 쓰는 동안 누른 키는 후크 로그에 없다.
 
-## 조사만 한 것 (구현 안 함, 유닛 미검증)
-- **GPS** — 가능성 있음. 유닛의 측위 프로세스(jupiter)가 위도·경도·속도·방위와 추측항법 값을 공유 메모리 `POSITIONINFO`에 올리므로 GPS 포트를 건드리지 않고 읽을 수 있음. 순정 내비게이션이 요청한 뒤에만 갱신됨. 동글은 메시지 0x29(4바이트 길이 + NMEA 문장)로 위치를 받음. 다만 공개된 시험 기록 한 건에서는 iOS까지 전달됐어도 폰이 자기 GPS를 골랐음. 값을 읽기만 하는 `tools/gpsprobe`를 만들었고 PC 에뮬레이터에서 확인함. 유닛에서 돌려 보는 일이 남음([BUILD](BUILD.md)).
-- **공조** — iOS 26 이상의 CarPlay에는 차량 상태를 주고받는 기능(`vehicleStateProtocol`)이 있음. [carplay-ultra-lite](https://github.com/SafariForest/carplay-ultra-lite-gen5w)는 유닛에 내장된 CarPlay 수신기를 후킹해 이 기능을 켬. 우리는 CarPlay 세션을 동글이 맡고 있고 동글 프로토콜에 공조 메시지가 없어 같은 방법을 쓸 수 없음. 대신 공조 값이 유닛의 공유 메모리 `DatcRcvSharedMemory`에 들어오므로, cpview가 CarPlay 화면 위에 직접 그리는 것은 가능해 보임.
+## 조사만 한 것 (유닛 미검증, 상세: [VEHICLE-DATA](VEHICLE-DATA.md))
+- **GPS** — 유닛에서 위치를 읽어 동글로 보낼 수 있어 보임. 먼저 `tools/gpsprobe`를 유닛에서 돌려 값을 확인할 것. 폰이 자기 GPS를 우선할 수 있음.
+- **공조** — CarPlay에는 기능이 있으나 순정 동글로는 보낼 자리가 없음. cpview가 CarPlay 화면 위에 직접 그리는 방법이 남음.
