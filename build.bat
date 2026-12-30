@@ -90,6 +90,11 @@ pushd "%ROOT%tools\gpsprobe" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\gpsprobe.obj gpsprobe.c && link.exe %LFLAGS% /OUT:out\gpsprobe.exe out\gpsprobe.obj coredll.lib corelibc.lib || set FAIL=1
 popd
 
+echo === tools\climprobe (climate state, read-only) ===
+pushd "%ROOT%tools\climprobe" & if not exist out mkdir out
+clmips.exe %CFLAGS% /Foout\cpdatc.obj ..\..\app\cplink\cpdatc.c && clmips.exe %CFLAGS% /Foout\climprobe.obj climprobe.c && link.exe %LFLAGS% /OUT:out\climprobe.exe out\climprobe.obj out\cpdatc.obj coredll.lib corelibc.lib || set FAIL=1
+popd
+
 echo === tools\isvdeploy (one-tap ISV install/remove) ===
 pushd "%ROOT%tools\isvdeploy" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\isv_install.obj isv_install.c && link.exe %LFLAGS% /OUT:out\isv_install.exe out\isv_install.obj coredll.lib corelibc.lib || set FAIL=1

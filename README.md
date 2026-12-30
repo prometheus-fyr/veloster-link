@@ -1,5 +1,8 @@
 # veloster-link
 
+> **폐기 (2026-12-30).** 이 브랜치는 `main`에 병합하지 않는다. 순정 유닛에는 공조를 조작할 길이 없고(통신 칩 펌웨어 해독 결과), 표시만이라면
+> 차의 기본 공조 화면으로 충분해서 그만뒀다. 조사 기록으로만 남긴다. 동글, 아이폰, 실차에서는 시험하지 않았다.
+
 *(English: [README.en.md](README.en.md))*
 
 2014 현대 벨로스터(1.6 GDI 가솔린, PYL 트림, 오토, 내비게이션)의 순정 LG 내비게이션 헤드유닛에서 무선
@@ -36,6 +39,9 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | [`tools/mictest/`](tools/mictest) | 테스트 프로브. 유닛 마이크 녹음을 동글 없이 확인합니다. |
 | [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브. USB 스택과 DirectShow, 실행 프로세스를 읽기 전용으로 덤프합니다. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | 테스트 프로브. 유닛이 내비게이션에 주는 차량 위치를 읽기 전용으로 보여 줍니다. |
+| [`tools/climprobe/`](tools/climprobe) | 테스트 프로브. 차의 공조 상태를 읽기 전용으로 보여 줍니다. |
+| [`tools/climate/`](tools/climate) | 공조 목업 데이터와 PC 시험([설계](docs/CLIMATE-BRIDGE.md)). |
+| [`tools/ultrabench/`](tools/ultrabench) | PC용 시험 프로그램. OCBM 동글로 CarPlay Ultra와 공조 표시를 책상에서 확인합니다. |
 | [`firmware-tools/`](firmware-tools) | `upgrade.lgu` 언패킹·리패킹 도구. 앱을 설치하는 방법이고, 상호운용을 위해 패키지 포맷과 키를 넣었습니다. |
 | [`docs/`](docs) | 하드웨어 정보, 아키텍처, 슬롯 차지 방법, 개발환경, 방법론, 현황. |
 | `build.bat` | eVC4(MIPSII) 툴체인으로 전체 빌드. |

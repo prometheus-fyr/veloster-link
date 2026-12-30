@@ -15,7 +15,7 @@ Validated on the unit in [HARDWARE.en.md](HARDWARE.en.md). "Proven" = observed o
   - voice = **307**
   - call = **309**, call-end = **308**
   - MODE = **303** (source switch)
-  - panel (below-screen) track = **805a notification codes 0x14 / 0x13** (NOT blockable)
+  - panel (below-screen) track = **805a notification codes 0x14 / 0x13** (the notification is not blockable; command `0x33` looks blockable, [BUTTONS](BUTTONS.en.md))
   - volume (SWC + knob) is handled by the MICOM and never reaches us
 - **The flashed final build (app v21, checked without a dongle):**
   - The new app runs, and the package replaced the key hook too (the app compared it and found it already identical), so a

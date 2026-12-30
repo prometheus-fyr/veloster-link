@@ -1,5 +1,9 @@
 # veloster-link
 
+> **Abandoned (2026-12-30).** This branch will not be merged into `main`. The stock unit has no way to control the climate (found by
+> decoding the vehicle controller's firmware), and for display alone the car's own climate screen is enough. Kept only as a record of
+> the research. Never tried with a dongle, an iPhone or the car.
+
 *(한국어: [README.md](README.md))*
 
 Wireless **CarPlay / Android Auto** on the factory LG **navigation** head unit of a
@@ -39,6 +43,9 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`tools/mictest/`](tools/mictest) | Test probe: records from the unit's microphone, without the dongle. |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | Test probe: shows the car position the unit hands to its navigation, read-only. |
+| [`tools/climprobe/`](tools/climprobe) | Test probe: shows the car's climate state, read-only. |
+| [`tools/climate/`](tools/climate) | Climate mock data and PC tests ([design](docs/CLIMATE-BRIDGE.en.md)). |
+| [`tools/ultrabench/`](tools/ultrabench) | PC program: tries CarPlay Ultra and the climate display on the bench, with an OCBM dongle. |
 | [`firmware-tools/`](firmware-tools) | `upgrade.lgu` unpack/repack tooling — how the app is installed (package format + key included, for interoperability). |
 | [`docs/`](docs) | Hardware profile, architecture, slot-takeover method, dev environment, methodology, status. |
 | `build.bat` | Builds every app with the eVC4 (MIPSII) toolchain. |

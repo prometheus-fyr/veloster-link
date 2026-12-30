@@ -1,0 +1,4 @@
+/deps/
+/target/
+Cargo.lock
+*.log
