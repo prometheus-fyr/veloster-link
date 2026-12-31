@@ -46,7 +46,7 @@ built to stay recoverable:
   gets touch. This *simplified* the design (no hard‑key handling in the app).
 
 ## 4. What's left (good first tasks)
-- CarPlay works over the cable and wireless. What has not been checked yet (calls, the car's position, steering wheel keys and so on) is under "What is left" in
+- CarPlay works over the cable and wireless. What has not been checked yet (calls, the car's position and so on) is under "What is left" in
   [STATUS](STATUS.en.md).
 - **Android Auto.** Its video is of another kind and probably needs the hardware decoder path (`app/cplink/cppush.c`).
 - **Decoder speed.** The processor is too slow for 60 fps. Measure with `tools/cpdectest` and `tools/itetest`.

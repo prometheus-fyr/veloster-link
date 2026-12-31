@@ -10,6 +10,10 @@ On 2027-01-01, with an iPhone and a CarlinKit CPC200-CCPA.
 - **CarPlay over the cable and wireless** — picture, sound and touch.
 - **Playing music.**
 - **Switching to other apps and back** — the app makes way for navigation, settings, radio and so on; the DMB button brings it back.
+- **Steering wheel keys** — next/previous track and call go to CarPlay, and the stock software does not react as well. While the car's own Bluetooth is playing,
+  the track keys go there.
+- **The car icon** — in CarPlay it opens the map, and the sound goes on.
+- **Status bar** — time and Bluetooth sign at the bottom of the app's page.
 - **Taking the slot** — take, yield, retake, with no reboot or reset. In reverse gear the camera gets the screen, and the app comes back only if it was there before.
 - **Sound in the background** — goes on under the navigation and settings screens, yields to radio and USB.
 - **USB driver** — loads by itself from internal storage at start, joins the USB stack and talks to the dongle.
@@ -18,15 +22,11 @@ On 2027-01-01, with an iPhone and a CarlinKit CPC200-CCPA.
 ## What is left
 Implemented, but not checked in the car yet.
 
-- [ ] **Calls and Siri** — recording with the unit's microphone is checked. Whether the other side hears you without echo, and whether Siri understands, is not.
+- [ ] **Calls and Siri** — recording with the unit's microphone is checked. Whether the other side hears you without echo, and whether the voice key on the steering wheel starts Siri and Siri understands, is not.
 - [ ] **The car's position** — the unit's dead-reckoning (DR) position goes to the phone every second. Does the map follow where the phone has poor GPS (underground, tunnels)?
-- [ ] **Steering wheel keys** — next/previous track, call and voice do the right thing in CarPlay, and the stock software does not react as well. While the car's own
-  Bluetooth is playing, the track keys go there.
 - [ ] **The "Use a cable" button** — changes to the cable while a wireless connection is being made. How the real dongle takes it is not known.
 - [ ] **Quick reconnect** — keeps looking for a phone that was not found, and gets the display ready before the first picture.
-- [ ] **The car icon** — in CarPlay it opens the map, and the sound goes on.
 - [ ] **Day/night** — CarPlay changes its look by the same rule as the stock screens.
-- [ ] **Status bar** — time and Bluetooth sign at the bottom of the app's page.
 - [ ] **Things on top of the picture** — the volume display shows properly, and the picture is back after reversing during CarPlay.
 - [ ] **USB hub** — dongle and USB stick together. The stock USB stack has a hub driver.
 

@@ -42,7 +42,7 @@ USB 동글의 CarPlay/Android Auto를 유닛에서 띄우는 네이티브 앱을
   설계가 단순해졌습니다(앱에서 하드키를 다룰 필요가 없음).
 
 ## 4. 남은 일 (첫 작업으로 좋은 것)
-- 유선·무선 CarPlay는 됩니다. 아직 확인하지 않은 것(통화, 차량 위치, 핸들 키 등)은 [STATUS](STATUS.md)의 "남은 것"에 있습니다.
+- 유선·무선 CarPlay는 됩니다. 아직 확인하지 않은 것(통화, 차량 위치 등)은 [STATUS](STATUS.md)의 "남은 것"에 있습니다.
 - Android Auto. 영상 방식이 달라 하드웨어 디코더 경로(`app/cplink/cppush.c`)를 써야 할 것으로 봅니다.
 - 디코더 속도. 60fps에는 CPU가 모자랍니다. `tools/cpdectest`와 `tools/itetest`로 잽니다.
 - 동글 연결 문제는 차에 가기 전에 `tools/donglepc`로 PC에서 먼저 봅니다.
