@@ -10,6 +10,10 @@ dongle directly, with **no Raspberry Pi or external board**.
 The app takes over an unused factory *source slot*, draws a CarPlay/AA surface, and relays
 projection video/audio/touch to and from the dongle.
 
+<img src="docs/images/carplay.jpg" alt="CarPlay home screen on the Veloster's factory head unit" width="640">
+
+*CarPlay on the factory head unit, in the real car.*
+
 ### What works now
 Checked in the real car with an iPhone on 2027-01-01.
 
@@ -23,6 +27,12 @@ Checked in the real car with an iPhone on 2027-01-01.
 
 What is new in v28 (faster connection, the cable button, sending the car's position again) has only been tested on the PC, not in the car yet. Calls, Siri and
 other open checks are listed in [`docs/STATUS.en.md`](docs/STATUS.en.md).
+
+### Will it work in other cars?
+Most likely not as it is. I have only tested it on my own unit, and even the same car model can have different hardware and firmware
+depending on region and trim. The USB driver, for example, only agrees to run on exactly the same firmware build as mine. You would
+probably have to start by analysing the firmware of your own unit, so please see this as reference material rather than a finished
+product to install. **Do not flash a build of mine onto another unit. It can brick it.**
 
 ### Why the DMB slot
 Of the factory sources, the **DMB (terrestrial mobile-TV) source** was chosen to take over: the
