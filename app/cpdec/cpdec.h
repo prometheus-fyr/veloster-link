@@ -5,8 +5,8 @@
  * cannot take in, so it is a DLL of its own: app/cpdec/build.sh makes it and
  * cpdec_load.c finds it at run time. The DLL allocates nothing itself.
  *
- * Handles what a CarPlay dongle sends: High/Main CABAC, 8x8 transform, no B
- * pictures, up to 800x480. No CAVLC, so x264 "baseline" clips do NOT decode. */
+ * Handles what the dongle sends: High/Main CABAC with 8x8 transform (CarPlay), Baseline CAVLC (Android Auto), no B
+ * pictures, up to 800x480. */
 #ifndef CPDEC_H
 #define CPDEC_H
 

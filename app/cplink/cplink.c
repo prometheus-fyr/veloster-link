@@ -178,15 +178,19 @@ static void channelBack(cplink_t *lk)
     if (lk->cb.on_status) lk->cb.on_status(lk->cb.ctx);
 }
 
+/* Android Auto phones are only accepted while this is 1, and the dongle sets it back whenever a phone goes. iPhones do not care */
+static int android(cplink_t *lk) { return sendFileNum(lk, "/etc/android_work_mode", 1); }
+
 /* The greeting, in the order the dongle expects (DPI before OPEN), a few ms apart. Until it is
  * complete the dongle restarts itself every ~13 s. */
 static int greet(cplink_t *lk, const cp_open_t *c)
 {
-    unsigned char p[28]; char js[260]; int n = 0, i, rc = 0;
+    unsigned char p[28]; char js[290]; int n = 0, i, rc = 0;
     static const DWORD cmds[] = { CPCMD_WIFI_ON, CPCMD_WIFI_5G, CPCMD_MIC, CPCMD_AUDIO_OFF };
     /* AUDIO_OFF (23): the dongle must not play over its own radio; sound comes to us over USB */
 
     rc |= sendFileNum(lk, "/tmp/screen_dpi", 160); Sleep(GAP_MS);
+    rc |= android(lk); Sleep(GAP_MS);                       /* it is read while OPEN is handled */
     n += put32(p + n, c->width);  n += put32(p + n, c->height);    n += put32(p + n, c->fps);
     n += put32(p + n, c->format); n += put32(p + n, c->packetMax); n += put32(p + n, c->iBoxVersion);
     n += put32(p + n, c->phoneWorkMode);
@@ -196,7 +200,7 @@ static int greet(cplink_t *lk, const cp_open_t *c)
     rc |= sendFileNum(lk, "/tmp/charge_mode", 1); Sleep(GAP_MS);
     rc |= cplink_send_file(lk, "/etc/box_name", "Veloster", 8); Sleep(GAP_MS);
     sprintf(js, "{\"mediaDelay\":300,\"syncTime\":%lu,\"androidAutoSizeW\":%lu,\"androidAutoSizeH\":%lu,"
-            "\"gps\":%d,\"GNSSCapability\":%d,\"WiFiChannel\":%d,\"autoConn\":%s}",      /* the dongle keeps them, so 0 has to be sent too */
+            "\"gps\":%d,\"GNSSCapability\":%d,\"WiFiChannel\":%d,\"autoConn\":%s,\"androidWorkMode\":1}",      /* the dongle keeps them, so 0 has to be sent too */
             (unsigned long)unixTime(), (unsigned long)c->width, (unsigned long)c->height,
             CPLINK_POSITION ? 1 : 0, CPLINK_POSITION ? 3 : 0, CHANNEL, lk->wiredAt ? "false" : "true");
     rc |= sendMsg(lk, CP_BOXSETTINGS, js, (int)strlen(js)); Sleep(GAP_MS);
@@ -261,11 +265,12 @@ static DWORD WINAPI beatMain(LPVOID arg)
         if (lk->plugged) {
             session = 1;
             if (!lk->running) { key = now; if (lk->wiredAt && lk->wireless) wired(lk, now); }
+            else if (lk->mode == CP_MODE_ANDROIDAUTO) key = now;         /* asking makes the phone set up its screen anew, which is seen */
             else if (now - key >= KEYFRAME_MAX || (now - key >= KEYFRAME_MS && now - lk->videoAt >= STILL_MS)) { key = now; cplink_send_command(lk, CPCMD_KEYFRAME); }
         } else {
             /* a phone that was here, perhaps on the cable, is gone: from the start, or it never comes back over the air */
             LONG st = lk->status; DWORD since = now - lk->statusAt; int look;
-            if (session) { session = connected = 0; t0 = first = now; }
+            if (session) { session = connected = 0; t0 = first = now; android(lk); }
             if (lk->wiredAt) { wired(lk, now); continue; }
             if (lk->pairAt && now - lk->pairAt < PAIR_HOLD_MS) continue;
             /* never over a phone that is just connecting */
@@ -342,7 +347,7 @@ static void setRunning(cplink_t *lk)
     if (lk->wiredAt) { lk->wiredAt = 0; autoConnect(lk, 1); }               /* for the next start */
     lk->pairAt = 0;
     sendNight(lk);
-    cplink_send_command(lk, CPCMD_KEYFRAME);
+    if (lk->mode != CP_MODE_ANDROIDAUTO) cplink_send_command(lk, CPCMD_KEYFRAME);      /* Android Auto begins with one by itself */
 }
 
 static void setPlugged(cplink_t *lk, int on)

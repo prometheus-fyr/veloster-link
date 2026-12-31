@@ -164,8 +164,9 @@ been checked yet.
   button is not known.
 - [ ] **Status bar** — time and Bluetooth sign at the bottom of the app's page.
 - [ ] **USB hub** — dongle and stick together (the stock USB stack has a hub driver).
-- [ ] **Android Auto** — not tested. Its video is Baseline (CAVLC), which `cpdec.dll` cannot read, and `/etc/android_work_mode` is not sent. The unit's hardware decoder
-  does Baseline, so it may work through `cppush`.
+- [ ] **Android Auto** — not tested with a real phone. From v29 on `cpdec.dll` reads Baseline (CAVLC), `/etc/android_work_mode` is sent, and with Android key pictures, which make
+  the phone set up its screen anew, are asked for only when there is no other way. On the PC: Baseline clips match ffmpeg bit for bit, the MIPS DLL in an emulator gives the same checksums
+  (about as many instructions as CarPlay video), and the tests with a made-up dongle pass. Left: `tools/donglepc` on the PC with an Android 11+ phone and the dongle, then the unit.
 - [ ] **Skipping a backlog of pictures** — in the first dongle session (v22) 300 pictures took 11.3 to 12.9 s, 5.3 to 11.0 s of it
   processing, and picture and touch were slow. v23 asks for a key picture once it is more than 0.25 s behind and drops what waits
   before it. v23 on the unit: the first 300 pictures took 111 ms on average and 994 at most (67 skipped),

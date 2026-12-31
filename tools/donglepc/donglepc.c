@@ -9,7 +9,7 @@
  * s = stop the phone connection (0x15), u = reset its USB (0xCE), q = end.
  * With a time in seconds there are no keys, but the same letters can be given with their time after a wireless try begins:
  *   donglepc app 90 d@10      disconnects 10 s into each wireless try
- * Log: donglepc_log.txt in the current folder. It holds the phone's name and addresses. Build: build.cmd (Visual Studio).
+ * The first 16 MB of pictures go to donglepc_video.h264. Log: donglepc_log.txt in the current folder. It holds the phone's name and addresses. Build: build.cmd (Visual Studio).
  */
 #include <winsock2.h>
 #include <windows.h>
@@ -136,8 +136,13 @@ static int greetPick(void *l, const void *c)
     return rc ? -1 : 0;
 }
 
-static int g_pics; static volatile LONG g_quit;
-static void onVideo(const unsigned char *d, int n, void *c) { (void)d; (void)n; (void)c; if (!g_pics++) cplog("*** PICTURE ***%s", g_lk.wireless ? "  over Wi-Fi" : "  over the cable"); }
+static int g_pics; static volatile LONG g_quit; static FILE *g_video; static int g_room = 16 << 20;
+static void onVideo(const unsigned char *d, int n, void *c)
+{
+    (void)c;
+    if (g_video && n <= g_room) { fwrite(d, 1, n, g_video); g_room -= n; }
+    if (!g_pics++) cplog("*** PICTURE ***%s", g_lk.wireless ? "  over Wi-Fi" : "  over the cable");
+}
 static void onAudio(const unsigned char *d, int n, int r, int ch, void *c) { (void)d; (void)n; (void)r; (void)ch; (void)c; }
 static void onPlugged(int on, cp_mode_t m, void *c) { (void)m; (void)c; if (!on) { cplog("session over, %d pictures", g_pics); g_pics = 0; } }
 
@@ -176,7 +181,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "list")) return !findPath(p, 1000, 1);
     g_ref = !strcmp(argv[1], "ref"); if (argc > 2) secs = atoi(argv[2]);
     for (; g_n < 8 && g_n + 3 < argc; g_n++) if (sscanf(argv[g_n + 3], "%c@%d", (char *)&g_plan[g_n].key, &g_plan[g_n].sec) != 2) { puts("not understood"); return 2; }
-    g_log = fopen("donglepc_log.txt", "a");
+    g_log = fopen("donglepc_log.txt", "a"); g_video = fopen("donglepc_video.h264", "wb");
     cplog("======== donglepc %s", g_ref ? "ref" : "app");
     cb.on_video = onVideo; cb.on_audio = onAudio; cb.on_plugged = onPlugged;
     cplink_init(&g_lk);

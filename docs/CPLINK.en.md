@@ -40,7 +40,8 @@ to the registry nor to flash.
   A real dongle works there (2027-01-01).
 
 ## Flow
-1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
+1. `cplink_open()` starts the heartbeat thread (2 s) and sends 12 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
+   `/etc/android_work_mode` (Android phones are only accepted while it is 1; the dongle sets it back when a phone leaves, so it is sent again then),
    `CP_OPEN`, night / hand-drive / charge mode, box name, box settings JSON (with the time), Wi-Fi on, 5 GHz, microphone,
    and the dongle's own audio off.
 2. After 0.5 s it asks to connect to the known phone, and keeps asking: 1 s after "not found", every 8 s without an answer, every 15 s after three minutes. Never
@@ -70,7 +71,7 @@ to the registry nor to flash.
 ## Video
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
 (checked on the unit). Its driver takes Baseline (66) and Main (77) only and reports anything else as "not supported by
-MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. `app/cpdec/h264_cavlc.h` reads the Baseline (CAVLC) of Android Auto. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
 - **Normally the chip draws** (from v22 on). It converts the picture into a buffer that is not visible, and a layer of the display changes
   over to it as a whole at a refresh. The aim is the refresh 20 ms after the picture came, and pictures at 30 fps are kept evenly at two
   refreshes each. See [Drawing with the chip](#drawing-with-the-chip-ite-and-a-layer-of-the-display) below. Without the chip, or while the

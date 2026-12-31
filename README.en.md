@@ -23,7 +23,7 @@ Checked in the real car with an iPhone on 2027-01-01.
 | Wireless CarPlay | works |
 | Playing music | works |
 | Switching to other apps of the unit and back | works |
-| Android Auto | **not tested.** Not expected to work yet: its video is of a kind our decoder cannot read, and the dongle is not told to accept Android phones. |
+| Android Auto | **not tested with a phone.** The video decoder and the dongle setting it needs are in, but only tested on the PC. |
 
 What is new in v28 (faster connection, the cable button, sending the car's position again) has only been tested on the PC, not in the car yet. Calls, Siri and
 other open checks are listed in [`docs/STATUS.en.md`](docs/STATUS.en.md).
@@ -141,3 +141,6 @@ source under the same license. There is no warranty.
     announcements and format numbers, key-picture requests, the x264 settings of the test clips, and the insight
     that a driver has to join the USB stack and can be loaded at run time without the registry (the driver
     itself is ours).
+- [mib1-high-carplay-androidauto](https://github.com/Gadzhovski/mib1-high-carplay-androidauto) (GPL-3.0),
+  [FastCarPlay](https://github.com/niellun/FastCarPlay) (GPL-3.0), [carlink](https://github.com/lvalen91/carlink) — the setting that makes the
+  dongle accept Android phones (`android_work_mode`) and when to send it (our code is newly written). Thank you.
