@@ -31,7 +31,7 @@ route our audio.
 
 - Full screen notices. `0x12` from the launcher means that one comes up, `0x13` that it is gone. When it finds `upgrade.lgu` on a USB stick,
   the update program (`Abraham.exe`) is started this way too, and until it has been answered the launcher locks all keys. So our window goes
-  behind everything while there is a notice. Up to v21 it could cover the question, and the unit was stuck until the stick was pulled.
+  behind everything while there is a notice.
 - Our app writes PCM to the SoC's **waveOut** device.
 - To make that audible we ask phoenix to set the **active audio source** to the SoC/USB‑media path
   (a "release‑sound" source‑switch message carrying `{source, type}`).

@@ -1,83 +1,19 @@
 /*
- * cpview.exe v22 - microphone for Siri and calls, the car icon opens the map, day/night, the car's position. The picture changes as a
- *   whole (chip's colour converter + a layer of the display, see cpvideo.c) instead of being drawn into what can be seen. Stays
- *   behind the launcher's full screen notices (the question about an update on the USB stick).
+ * cpview.exe - the app: CarPlay from a CarlinKit dongle on the factory head unit, in the slot of the stock DMB app ("typhon", 5).
  *
- * --- v21 ---
- * cpview.exe v21 - boots straight into operation; the one switch left is \MD\cpview_off.txt (all stop, checked first).
- *   There are no arm files: with the dongle in the only USB port there is no stick to put them on. The exe carries
- *   cpdec.dll and cpusbd.dll and puts them on \Storage Card itself. The test tone is gone.
- *   Everything below is history: where it speaks of arm files or of staying inert by default, it is out of date.
+ * It lives beside the launcher (kronos) as one of its source apps:
+ *   - Announce READY (0x06) alone, once. 0x08 (INITIALIZE_OK) is the acknowledgement of a factory reset: sent unasked it makes kronos
+ *     reset the unit. So it only goes out in reply to kronos' own 0x08.
+ *   - kronos then drives SHOW, HIDE, DISPLAY_ON/OFF and reverse gear; each is answered, and the screen is given up when asked for.
+ *   - A window with the slot's name must exist all the time, hidden or not, or kronos' watchdog resets the unit.
+ *   - It stays behind the launcher's full screen notices (the question about an update on the USB stick).
  *
- * --- v6 ---
- * cpview.exe v6 - READY-only announce (the real fix) + typhon slot, NO kronos patch.
- *   Ghidra/EMU (kronos-patch session) corrected the handshake: 0x08 (INITIALIZE_OK) is the
- *   FACTORY-RESET ACK, not a boot message - one unsolicited 0x08 from ANY slot makes kronos
- *   wait 3s then AMICOM_RESET the unit (that was the v3/v4 boot loop, NOT an out-of-order deref).
- *   Correct boot announce = READY (0x06) ALONE; READY sets our g_tProcAlive bit, after which
- *   kronos drives SHOW(0x0b)/HIDE(0x0c)/DISPLAY_OFF(0x0f) via the 0x3a8ac wrapper. We send 0x08
- *   ONLY in reply to kronos' 0x08, answer SLEEP(0x24) with 0x1e, and yield (hide) on HIDE/
- *   DISPLAY_OFF. Slot stays typhon/5 (already launched on KOR) so NO kronos.exe patch is needed
- *   -> a bad arm is recoverable via the USB kill-switch. Everything else = v5 (fail-safe, USB-
- *   gated arm, kill-file first). Arm line for real takeover: "typhon 5".
+ * Safety: \MD\cpview_off.txt on the USB stick is the one switch, and it is looked for before anything else. With it the app only keeps
+ * its hidden window and does nothing. There are no arm files, as the dongle takes the only USB port.
  *
- * --- v5 ---
- * v5 - FAIL-SAFE citizen with a USB kill-switch (after v4 boot-looped the unit).
- *   WHY: v4 announced to kronos the instant it launched (~1s), BEFORE \MD (USB) could mount,
- *   so a bad slot (typhon/DMB) crash-looped the unit with no way to intervene in time.
- *   v5 fix - defer EVERY risky action until the USB has been read, kill-file first:
- *     1. At boot, citizen mode only registers a HIDDEN keep-alive window (class = slot name,
- *        so kronos' watchdog is satisfied) and sends NOTHING. Can't crash.
- *     2. A 500ms poll then waits for \MD to mount and decides:
- *          - \MD\cpview_off.txt present  -> stay INERT forever (behave like stock). KILL SWITCH.
- *          - \MD\cpview_slot.txt present -> ARM: announce + handle SHOW/HIDE/RGEAR (slot takeover).
- *          - neither within 20s          -> stay INERT (safe default).
- *     3. Unarmed, all kronos messages are logged but ignored (no replies, no announce).
- *   => The kill-switch is ALWAYS consulted before any takeover, so a bad experiment is stopped
- *      by dropping cpview_off.txt on the USB and rebooting - no hard brick. Booting with no USB
- *      config = inert = clean boot. cpview_slot.txt format: "typhon <idx>" (idx 5 = real takeover,
- *      e.g. 29 = benign empty slot). Build default (-D CPVIEW_DEFAULT_TYPHON) = citizen; plain
- *      build = DEV/PASSIVE (visible, Explorer-run, never touches kronos) for screen/UI work.
- *
- * --- v4 ---
- * v4 - v3 + two dongle-free diagnostics folded in:
- *   (a) KEY LOGGING: logs kronos-forwarded key cmds (already via the 0x8096 IPC rx line,
- *       keycode in data) AND any real WM_KEY / WM_CHAR / WM_HOTKEY -> capture SWC/knob/panel
- *       key codes on-unit (ground truth for g_tKeyMap / KEYMAP_T, no static trace needed).
- *   (b) AUDIO PATH TEST: on SHOW (we are the foreground source, so phoenix has switched the
- *       amp to our source) play an in-memory test tone via the SoC audio device; stop on
- *       HIDE/RGEAR. If audible -> the typhon/DMB source routes SoC PCM to the speakers (so the
- *       dongle's PCM will too). If silent -> DMB is a separate tuner audio line; reconsider the
- *       slot (take a media/AUX/iPod source whose audio IS the SoC internal path).
- *
- * --- v3 ---
- * v3 - slot citizen now DRIVES the boot handshake.
- * v2 (reactive-only) flashed as typhon: kronos launched us, our window came up hidden, but
- * kronos never sent INITIALIZE/SHOW (0x8096) - only periodic 0x8067 ticks - so DMB did nothing.
- * Cause: managed apps must announce themselves (InitializeOk 0x08 -> READY 0x06) AFTER launch;
- * kronos only folds a slot into AV/GUI ordering once it does (KRONOS_FINDINGS 2.2/10.2). v3
- * sends that announce on startup (slot mode) and re-announces every 2s until the first inbound
- * 0x8096, capped at 5 min. Safe here (we are the sole typhon window), unlike v1's class dup.
- *
- * --- v2 history ---
- * v2 - SAFE diagnostic. v1 (slot=pleiades, proactively announcing READY)
- * triggered a kronos watchdog reset ("system will initialize" dialog -> reboot) and
- * lost its log. v2 isolates the cause and makes the log survive a reboot.
- *
- * Changes vs v1:
- *  - PASSIVE by default: window class/caption = "CPVIEW" (NOT a real slot name) and
- *    it sends NOTHING to kronos. (The reset almost certainly came from impersonating
- *    the pleiades slot + an unsolicited READY.)
- *  - LOG IS FLUSHED after every line (write-through) -> survives a reboot.
- *  - At startup it ENUMERATES all top-level windows (class / title / pid / visible)
- *    -> the live slot census, i.e. whether "pleiades" (or any candidate) is actually
- *    running on this KOR unit.
- *  - Auto-exits after 45 s; double-tap exits; single tap re-raises.
- *  - Slot-citizen mode still exists but ONLY if cpview_slot.txt holds a valid
- *    "<name> <idx>"; even then it only REACTS to received kronos messages (never an
- *    unsolicited send). For the safe diagnostic run, leave cpview_slot.txt ABSENT.
- *
- * Build: build_evc4.bat. Run via CE Explorer (Test Mode <engineering-code> -> <explorer-code>).
+ * The exe carries cpdec.dll, cpusbd.dll and the key hook, and puts them on \Storage Card itself.
+ * Built with CPVIEW_DEFAULT_TYPHON it is the slot app. Without, it is a passive variant for the Explorer: visible, never talks to
+ * kronos, ends after 45 s. Build: build.bat in the root.
  */
 #include <windows.h>
 #define COBJMACROS
@@ -221,7 +157,7 @@ static int moveLog(const WCHAR *src, const WCHAR *dst)
 static void logTimer(void)
 {
     static const WCHAR *const from[] = { FLASH_LOG, L"\\Storage Card\\cplink_log.txt",
-        L"\\Storage Card\\System\\cpview_log.txt" };                          /* the last one: where builds up to v20 left it */
+        L"\\Storage Card\\System\\cpview_log.txt" };                          /* the last one: where early builds left it */
     static const WCHAR *const to[] = { L"\\MD\\saved_cpview_log.txt", L"\\MD\\saved_cplink_log.txt",
         L"\\MD\\saved_old_cpview_log.txt" };
     static int there = 0, tries = 0, seen = 0; int i, r[3], bad = 0;
@@ -495,7 +431,7 @@ static BOOL CALLBACK enumCb(HWND h, LPARAM lp)
 }
 
 /* The launcher locks all keys until its notice has been answered. With our window on top of it nobody could, and the unit seemed
- * stuck on our screen until the stick was pulled (v21 and before: when the notice came while we were taking the screen over). */
+ * stuck on our screen until the stick was pulled (when the notice came while we were taking the screen over). */
 #define NOTICE_MS 10000                 /* the notice's program needs a few seconds until its window is there */
 static DWORD g_noticeAt = 0;            /* when the launcher announced it, 0 = none */
 static int   g_low = 0;                 /* our window is behind all others for it */

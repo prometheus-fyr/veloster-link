@@ -46,13 +46,11 @@ built to stay recoverable:
   gets touch. This *simplified* the design (no hard‑key handling in the app).
 
 ## 4. What's left (good first tasks)
-- **In‑slot video.** Fold a `RenderFile` of a USB H.264 clip into `cpview` on SHOW and confirm the
-  overlay plane shows while foreground.
-- **Dongle transport.** The driver that joins the unit's USB stack (`app/cpusbd/`) is written; trying it on the unit
-  with `tools/cpusbtest` is what is left ([CPLINK](CPLINK.en.md)).
-- **Software decoder speed.** Measure the version that converts only changed blocks on the unit with `tools/cpdectest`.
-- **End‑to‑end.** Decoded video on screen + PCM via the audio source‑switch + touch sent back to the
-  phone.
+- CarPlay works over the cable and wireless. What has not been checked yet (calls, the car's position, steering wheel keys and so on) is under "What is left" in
+  [STATUS](STATUS.en.md).
+- **Android Auto.** Its video is of another kind and probably needs the hardware decoder path (`app/cplink/cppush.c`).
+- **Decoder speed.** The processor is too slow for 60 fps. Measure with `tools/cpdectest` and `tools/itetest`.
+- **Dongle connection.** Look at trouble on a PC with `tools/donglepc` before going to the car.
 
 - **Check twice.** That a device name or request exists does not make it general-purpose. Reading `UWD1:` as a general
   USB interface was wrong, and so was reading a connected decoder graph as working decode. Judge by results: a picture,

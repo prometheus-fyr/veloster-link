@@ -5,7 +5,7 @@
 The layer that talks to the CarlinKit CPC200-CCPA dongle. It is compiled into cpview.
 
 ```
-  CPD1:    (USB class driver)                 app/cpusbd/  ★verified on the unit up to joining the stack, see below
+  CPD1:    (USB class driver)                 app/cpusbd/  talks to the dongle on the unit
     │
   cpusb    (byte pipe)                        app/cplink/cpusb.{c,h}
     │   ReadFile = bulk IN, WriteFile = bulk OUT. The contract with the driver is in cpusb.h
@@ -34,10 +34,10 @@ to the registry nor to flash.
   stays until power-off. If the unit stops while joining, the next boot goes without the driver once.
 - **Read size.** The driver asks for no more than the caller wants, in whole packets. A message whose length is a multiple
   of the packet size ends without a short packet, so a bigger request would hold its last part back until the next message.
-- **Checked, and not checked.** The real stack code from the ROM was run in an emulator on the PC with a fake dongle:
+- **Checked.** The real stack code from the ROM was run in an emulator on the PC with a fake dongle:
   enumeration, late registration, big transfers, stall recovery, timeouts, unplugging in the middle of transfers, leaving
-  other devices alone. On the unit, the app loads the driver by itself and it joins the stack.
-  A real dongle works there (2027-01-01).
+  other devices alone. On the unit, the app loads the driver by itself
+  and it talks to the real dongle.
 
 ## Flow
 1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
@@ -46,11 +46,11 @@ to the registry nor to flash.
 2. After 0.5 s it asks to connect to the known phone, and keeps asking: 1 s after "not found", every 8 s without an answer, every 15 s after three minutes. Never
    while a phone is busy connecting. Pairing (1012) opens by itself only if the dongle knows no phone (`0x12`), otherwise by the button. When the phone goes,
    this starts over. On phase 7 the display is made ready, so that the first picture does not have to wait for it (it took 0.4 to 1.4 s). While there is no phone, cpview shows a connection page: the dongle's
-   Bluetooth name (`0x0d`), the progress (commands 1003 to 1011), the PIN (`0x0c`), and the buttons "Connect my phone" (1002) and
-   "Pair a new phone" (1012). The first wireless connection is made by choosing that name in the phone's Bluetooth settings. From v24 on, key picture
+   Bluetooth name (`0x0d`), the progress (commands 1003 to 1011), the PIN (`0x0c`), and the buttons "Connect phone" (1002) and
+   "Pair new phone" (1012). The first wireless connection is made by choosing that name in the phone's Bluetooth settings. Key picture
    requests, day/night and the position only go out once phase 8 (the picture has started) has come. A key picture is asked for after
    30 s once the screen has been still for 0.7 s, or after 120 s if it never is.
-   While a phone connects over the air there is one button, "Use a cable" (v28). The dongle ignores a cable during that time. The button sends `0x0F` (disconnect);
+   While a phone connects over the air there is one button, "Use a cable". The dongle ignores a cable during that time. The button sends `0x0F` (disconnect);
    if no phone shows on the cable within 4 s, the dongle is started again with `autoConn` off. After a minute without a cable it goes back to wireless.
    This follows published analysis; not yet tried with the real dongle.
 3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
@@ -63,7 +63,7 @@ to the registry nor to flash.
 6. Commands 3 (car icon) and 14 (put away) ask for the car's own screen. Only while cpview is on screen, the launcher gets the
    message of its own MAP key.
 7. Phase (`0x03`) 0 ends the session: keys, sound and microphone are let go as if the cable had been pulled. 13 = the connection
-   failed. Over Wi-Fi it came without a 7 before it, some 20 to 30 s after PLUGGED (see STATUS).
+   failed. Over Wi-Fi it came without a 7 before it, some 30 s after PLUGGED, see [below](#sound-and-wireless).
 8. The car's position: `cpgps` sends it every second during a CarPlay session. The format is in [VEHICLE-DATA](VEHICLE-DATA.en.md).
 9. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
 
@@ -71,7 +71,7 @@ to the registry nor to flash.
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
 (checked on the unit). Its driver takes Baseline (66) and Main (77) only and reports anything else as "not supported by
 MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
-- **Normally the chip draws** (from v22 on). It converts the picture into a buffer that is not visible, and a layer of the display changes
+- **Normally the chip draws**. It converts the picture into a buffer that is not visible, and a layer of the display changes
   over to it as a whole at a refresh. The aim is the refresh 20 ms after the picture came, and pictures at 30 fps are kept evenly at two
   refreshes each. See [Drawing with the chip](#drawing-with-the-chip-ite-and-a-layer-of-the-display) below. Without the chip, or while the
   rear camera needs it, the next two points apply. A file `cpview_nolayer.txt` leaves the chip out altogether.
@@ -81,7 +81,7 @@ MAE2". The dongle has no setting for the profile (only size, fps and bit rate). 
   overlaps, GDI does the drawing, so that window is not painted over. While the app is hidden it only decodes. A file
   `cpview_gdi.txt` on the USB stick switches direct drawing off.
 - When decoding falls behind, it goes on decoding but skips drawing. More than 0.25 s behind it asks for a key picture
-  (at most every 3 s), and when one comes, the pictures waiting before it are dropped (from v23). When the queue is full it
+  (at most every 3 s), and when one comes, the pictures waiting before it are dropped. When the queue is full it
   starts over at the next key picture.
 - For reverse gear or another source the window is hidden first. Without the window there is no key colour, so the layer is not seen either.
 - With a file `cpview_hw.txt` on the USB stick at power-on the hardware path (`cppush`) is used instead, for
@@ -91,7 +91,7 @@ MAE2". The dongle has no setting for the profile (only size, fps and bit rate). 
 Apart from the decoder the chip has a colour converter and scaler, driver `ITE1:` (`mae_ite.dll`). The stock film player and the rear
 camera use it. `app/cplink/cpite.c` calls it. On the unit colours and size were right, at about 5 ms a
 picture. **A 640x384 clip ran at 60 a second with none of 240 pictures late** and 21% of the processor free. The app uses it
-from v22 on, at 800x480 and 30 fps. The results for each size and rate are in [STATUS](STATUS.en.md); `tools/itetest` measures them.
+at 800x480 and 30 fps. The results for each size and rate are in [STATUS](STATUS.en.md); `tools/itetest` measures them.
 - `DeviceIoControl(0x232008, request of 0x3a0 bytes)`. It returns when the job is done, so a thread of its own calls it while the
   processor decodes the next picture.
 - The request holds physical addresses. The decoder's memory comes from `MEM1:` (allocate `0x220404`, free `0x220408`, region 1 = video,
@@ -161,19 +161,18 @@ The skin (A/B/C) follows `\Storage Card2\DATA\info\skin_type_db.dat` (1 byte), t
 The texts are in `ui_text.txt`; run `mkstr.py` after a change.
 
 ## Raw capture
-Off unless wanted (from v28): a file `cpview_capture.txt` on a USB stick switches it on from the next start, a stick without that file off again. Then every message to and from the dongle is kept with its time in `\Storage Card\cpcap.bin` (`app/cplink/cpcap.h`). When a USB stick is plugged in it
+Off unless wanted: a file `cpview_capture.txt` on a USB stick switches it on from the next start, a stick without that file off again. Then every message to and from the dongle is kept with its time in `\Storage Card\cpcap.bin` (`app/cplink/cpcap.h`). When a USB stick is plugged in it
 is moved to `\MD\cpcap_NN.bin`, and the title line of the app's page says when the stick can be removed. To read: `python tools/cpcap/cpcap.py cpcap_01.bin OUTDIR`.
 - At most 32 MB, and 32 MB of the flash stay free. Of each session the first 4 MB of pictures and 2 MB of sound are kept whole, later only length and time.
 - The microphone, sound during calls and the car's position are not stored. The phone's name and addresses are, so do not hand captures on.
 - The dongle's own log (message `0x88`) comes encrypted by its maker, so it is not used. While sending it the dongle does nothing else for about 6 s.
 
-## Sound and the Wi-Fi channel
+## Sound and wireless
 - The dongle sends sound exactly as fast as it is played (11520 bytes every 65 ms). Started with the first piece, the queue is empty before each next one and
-  the sound breaks up. So an empty queue first gets 150 ms of silence (120 ms up to 24 kHz) (v26). `ran dry` in the log counts it.
-- **When wireless fails after 30 s** (phase 13, 29.7 s after PLUGGED, no 1009). The cause was old pairing data on the iPhone (2027-01-01). Channel, heartbeat
-  order and the `gps` settings made no difference, and the greeting of a project where wireless works failed in the same way. Cure: forget the car on the iPhone
-  under **Settings > General > CarPlay**, forget the dongle in Bluetooth and Wi-Fi as well, restart the phone, pair again. Bluetooth and Wi-Fi alone were not
-  enough. Since then it connected by itself about 8 s after each start of the dongle (twice, on the PC).
+  the sound breaks up. So an empty queue first gets 150 ms of silence (120 ms up to 24 kHz). `ran dry` in the log counts it.
+- **When wireless fails after 30 s** (phase 13, 29.7 s after PLUGGED, no 1009). Old pairing data on the iPhone may be the cause. The dongle's
+  settings and the Wi-Fi channel made no difference. Forget the car on the iPhone under **Settings > General > CarPlay**, forget the dongle in Bluetooth and
+  Wi-Fi as well, restart the phone, pair again. Bluetooth and Wi-Fi alone were not enough. Normally the phone connects by itself about 8 s after the dongle has started.
 - `tools/donglepc` runs the app's `cplink.c` on a Windows PC. Look at connection trouble there before going to the car.
 
 ## Logs

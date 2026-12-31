@@ -159,7 +159,7 @@ static DWORD unixTime(void)
     return (DWORD)(t - (((unsigned __int64)2 << 32) | 0xB6109100));      /* 11644473600 s: 1601 -> 1970 */
 }
 
-/* v25 and v26 tried other Wi-Fi channels when wireless failed, which did not help, and left the dongle on one of them. Back to the usual
+/* An earlier build could leave the dongle on another Wi-Fi channel (then PLAN_FILE is there). Back to the usual
  * one, once: it counts only after the dongle has started again. Heartbeat thread */
 #define CHANNEL   36
 #define PLAN_FILE L"\\Storage Card\\cpwifi.dat"

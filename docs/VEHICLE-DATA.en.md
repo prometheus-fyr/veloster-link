@@ -8,8 +8,8 @@ confirmed on the unit or with a dongle yet.**
 
 | Data | Reading it on the unit | Sending it to the dongle | State |
 |---|---|---|---|
-| Day/night | yes | commands 16 / 17 | implemented, goes in with the next flash |
-| GPS position | possible | message 0x29 | `cpview` sends it every second (not verified with a dongle) |
+| Day/night | yes | commands 16 / 17 | implemented, not checked in the car |
+| GPS position | possible | message 0x29 | `cpview` sends it every second; whether the map uses it is not checked |
 | Climate | looks possible | **no place for it** | only drawing it ourselves is left |
 | Outside temperature | looks possible | no way in found | looked into only |
 | Screen brightness | — | not needed | the unit dims its LCD itself |

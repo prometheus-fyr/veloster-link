@@ -25,8 +25,7 @@ Checked in the real car with an iPhone on 2027-01-01.
 | Switching to other apps of the unit and back | works |
 | Android Auto | **not tested.** Not expected to work yet: its video is of a kind our decoder cannot read, and the dongle is not told to accept Android phones. |
 
-What is new in v28 (faster connection, the cable button, sending the car's position again) has only been tested on the PC, not in the car yet. Calls, Siri and
-other open checks are listed in [`docs/STATUS.en.md`](docs/STATUS.en.md).
+Calls, Siri, the car's position and other parts that are implemented but not checked in the car yet are listed in [`docs/STATUS.en.md`](docs/STATUS.en.md).
 
 ### Will it work in other cars?
 Most likely not as it is. I have only tested it on my own unit, and even the same car model can have different hardware and firmware

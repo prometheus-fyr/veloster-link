@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Build MAP-LESS upgrade package v5.2.09 (~380MB):
+"""Build the upgrade package without the map (~380MB):
    drop all 'Storage Card4/*' (map, 3.36GB), keep everything else + 5 patches.
    With LGU_KEEP_MAP=1 the map stays in (3.7GB package).
-   Full rebuild from earliest changed entry. Header 0x260=5.2.09, 0x0c=size, 0x18=bodyCRC.
+   Full rebuild from earliest changed entry. Header 0x260=version, 0x0c=size, 0x18=bodyCRC.
 """
 import sys,os,struct,zlib
 HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,HERE)
@@ -129,15 +129,15 @@ def build_new_raw(z):
     v[0x5efd4:0x5efd4+4]=b'\x00\x00\x00\x00'                       # DAT_000705d4 unlock
     assert v[0x2ee90:0x2ee94]==bytes.fromhex("e4ff4014"), v[0x2ee90:0x2ee94].hex()
     v[0x2ee90:0x2ee94]=b'\x00\x00\x00\x00'                         # OKAY check nop: tap -> keypad
-    vv=add_okbtn_cave(bytes(v))                                      # +OK-enable cave (5.2.11)
-    out["Storage Card/System/vulcan.exe"]=add_explorer_cave(vv)      # +Explorer-launch cave on code <explorer-code> (5.2.12)
-    # ---- kronos.exe: left STOCK. The old long-INFO "engineer flag" shim was REMOVED (2026-12-28):
+    vv=add_okbtn_cave(bytes(v))                                      # +OK-enable cave
+    out["Storage Card/System/vulcan.exe"]=add_explorer_cave(vv)      # +Explorer-launch cave on code <explorer-code>
+    # ---- kronos.exe: left STOCK. The old long-INFO "engineer flag" shim was REMOVED:
     #      it was built off a stale 2015 kronos.map and actually overwrote LIVE OnKeyDisplay code
     #      (breaks the Display hard key) and set the XM option flag (0xa9c8c), not an engineer flag.
     #      Test Mode (<engineering-code>) + Explorer (<explorer-code>) are 100% vulcan-local (OK-enable via vulcan
     #      MSG_PasswordScreenUnlock -> EnableOKBtn; no kronos flag read) -> no kronos patch needed.
     #      Verified: re_work/kronos_re/testmode_shim_verdict.py (stock kronos has no shim; vulcan
-    #      caves byte-match) + prior on-unit 5.2.11/5.2.12 entry. [CONFIRMED static+EMU]
+    #      caves byte-match). [CONFIRMED static+EMU]
     # ---- CmnVersion.dll version + DATC skin BMPs ----
     c=bytearray(z.read("Storage Card/System/CmnVersion.dll"))
     old="5.2.22(FS-KOR1)".encode('utf-16le'); new=VSTR.encode('utf-16le')
