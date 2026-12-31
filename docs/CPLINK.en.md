@@ -37,14 +37,22 @@ to the registry nor to flash.
 - **Checked, and not checked.** The real stack code from the ROM was run in an emulator on the PC with a fake dongle:
   enumeration, late registration, big transfers, stall recovery, timeouts, unplugging in the middle of transfers, leaving
   other devices alone. On the unit, the app loads the driver by itself and it joins the stack.
-  **A real dongle is still untested there.** How to try it is in [BUILD](BUILD.en.md).
+  A real dongle works there (2027-01-01).
 
 ## Flow
-1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 20 ms apart: `/tmp/screen_dpi`,
+1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
    `CP_OPEN`, night / hand-drive / charge mode, box name, box settings JSON (with the time), Wi-Fi on, 5 GHz, microphone,
    and the dongle's own audio off.
-2. After 1 s it asks to connect to the last phone; after 15 s without a phone it opens for pairing. During a session it
-   asks for a key picture every 5 s.
+2. After 0.5 s it asks to connect to the known phone, and keeps asking: 1 s after "not found", every 8 s without an answer, every 15 s after three minutes. Never
+   while a phone is busy connecting. Pairing (1012) opens by itself only if the dongle knows no phone (`0x12`), otherwise by the button. When the phone goes,
+   this starts over. On phase 7 the display is made ready, so that the first picture does not have to wait for it (it took 0.4 to 1.4 s). While there is no phone, cpview shows a connection page: the dongle's
+   Bluetooth name (`0x0d`), the progress (commands 1003 to 1011), the PIN (`0x0c`), and the buttons "Connect my phone" (1002) and
+   "Pair a new phone" (1012). The first wireless connection is made by choosing that name in the phone's Bluetooth settings. From v24 on, key picture
+   requests, day/night and the position only go out once phase 8 (the picture has started) has come. A key picture is asked for after
+   30 s once the screen has been still for 0.7 s, or after 120 s if it never is.
+   While a phone connects over the air there is one button, "Use a cable" (v28). The dongle ignores a cable during that time. The button sends `0x0F` (disconnect);
+   if no phone shows on the cable within 4 s, the dongle is started again with `autoConn` off. After a minute without a cable it goes back to wireless.
+   This follows published analysis; not yet tried with the real dongle.
 3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
    messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
 4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
@@ -54,7 +62,8 @@ to the registry nor to flash.
    so the two are counted apart.
 6. Commands 3 (car icon) and 14 (put away) ask for the car's own screen. Only while cpview is on screen, the launcher gets the
    message of its own MAP key.
-7. Phase (`0x03`) 0 ends the session: keys, sound and microphone are let go as if the cable had been pulled.
+7. Phase (`0x03`) 0 ends the session: keys, sound and microphone are let go as if the cable had been pulled. 13 = the connection
+   failed. Over Wi-Fi it came without a 7 before it, some 20 to 30 s after PLUGGED (see STATUS).
 8. The car's position: `cpgps` sends it every second during a CarPlay session. The format is in [VEHICLE-DATA](VEHICLE-DATA.en.md).
 9. Touches go out as down / move / up, scaled to 0–10000. A broken pipe ends the session, and the link is retried every 3 s.
 
@@ -71,8 +80,9 @@ MAE2". The dongle has no setting for the profile (only size, fps and bit rate). 
 - With nothing on top of the window the picture goes right into the screen memory (`cpscreen`). As soon as any other window
   overlaps, GDI does the drawing, so that window is not painted over. While the app is hidden it only decodes. A file
   `cpview_gdi.txt` on the USB stick switches direct drawing off.
-- When decoding falls behind, it goes on decoding but skips drawing; when the queue is full it starts over at the next
-  key picture.
+- When decoding falls behind, it goes on decoding but skips drawing. More than 0.25 s behind it asks for a key picture
+  (at most every 3 s), and when one comes, the pictures waiting before it are dropped (from v23). When the queue is full it
+  starts over at the next key picture.
 - For reverse gear or another source the window is hidden first. Without the window there is no key colour, so the layer is not seen either.
 - With a file `cpview_hw.txt` on the USB stick at power-on the hardware path (`cppush`) is used instead, for
   experiments with streams without the 8×8 transform.
@@ -143,6 +153,28 @@ from v22 on, at 800x480 and 30 fps. The results for each size and rate are in [S
   - If the checksums of their code differ from this unit's firmware, the converter is not used.
   - Should the camera still miss an answer and stand still, `cpite_rescue` sends one more job whose answer the camera gets. Running the
     decoder below normal priority (251) cost 2.6 ms a picture, as other programs went first.
+
+## The app's pages
+`app/cpview/ui.c` draws them with the stock apps' pictures (`\Storage Card\skin`) and font (`HDBa1`), read from the unit at run time. They are not in this repo.
+The skin (A/B/C) follows `\Storage Card2\DATA\info\skin_type_db.dat` (1 byte), the language `\Storage Card2\DATA\KRONOS\LanguageID.cfg` (DWORD, 0 = Korean,
+1 = English); anything but Korean gives English. The status bar at the bottom (time, Bluetooth, mute) is drawn by the unit's `statusbar.dll` (`STATUSBAR_Draw(HDC)`, y=440, 40 high). A change in the settings arrives at once as 0x15 (language) or 0x16 (skin) from the launcher.
+The texts are in `ui_text.txt`; run `mkstr.py` after a change.
+
+## Raw capture
+Off unless wanted (from v28): a file `cpview_capture.txt` on a USB stick switches it on from the next start, a stick without that file off again. Then every message to and from the dongle is kept with its time in `\Storage Card\cpcap.bin` (`app/cplink/cpcap.h`). When a USB stick is plugged in it
+is moved to `\MD\cpcap_NN.bin`, and the title line of the app's page says when the stick can be removed. To read: `python tools/cpcap/cpcap.py cpcap_01.bin OUTDIR`.
+- At most 32 MB, and 32 MB of the flash stay free. Of each session the first 4 MB of pictures and 2 MB of sound are kept whole, later only length and time.
+- The microphone, sound during calls and the car's position are not stored. The phone's name and addresses are, so do not hand captures on.
+- The dongle's own log (message `0x88`) comes encrypted by its maker, so it is not used. While sending it the dongle does nothing else for about 6 s.
+
+## Sound and the Wi-Fi channel
+- The dongle sends sound exactly as fast as it is played (11520 bytes every 65 ms). Started with the first piece, the queue is empty before each next one and
+  the sound breaks up. So an empty queue first gets 150 ms of silence (120 ms up to 24 kHz) (v26). `ran dry` in the log counts it.
+- **When wireless fails after 30 s** (phase 13, 29.7 s after PLUGGED, no 1009). The cause was old pairing data on the iPhone (2027-01-01). Channel, heartbeat
+  order and the `gps` settings made no difference, and the greeting of a project where wireless works failed in the same way. Cure: forget the car on the iPhone
+  under **Settings > General > CarPlay**, forget the dongle in Bluetooth and Wi-Fi as well, restart the phone, pair again. Bluetooth and Wi-Fi alone were not
+  enough. Since then it connected by itself about 8 s after each start of the dongle (twice, on the PC).
+- `tools/donglepc` runs the app's `cplink.c` on a Windows PC. Look at connection trouble there before going to the car.
 
 ## Logs
 `\MD\cplink_log.txt` when a USB stick is in, otherwise `\Storage Card\cplink_log.txt` on the persistent flash (dongle

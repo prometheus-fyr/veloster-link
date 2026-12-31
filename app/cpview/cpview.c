@@ -88,6 +88,8 @@
 #include "../cplink/cpaudio.h"  /* waveOut PCM sink */
 #include "../cplink/cpmic.h"     /* microphone */
 #include "../cplink/cpgps.h"     /* the car's position */
+#include "../cplink/cpcap.h"     /* raw capture of the dongle's messages */
+#include "ui.h"                 /* the app's own pages */
 #include "../cplink/cpvideo.h"  /* dongle video: software decoder DLL or the Alchemy decoder */
 
 #define IPC_MSG        0x8096
@@ -109,6 +111,8 @@
 /* COMMON_CMD_* (app->kronos) */
 #define ACK_READY                 0x06
 #define ACK_INITIALIZE_OK         0x08   /* 0x08 = FACTORY-RESET ack. NEVER send unsolicited (resets the unit). Reply only. */
+#define CMD_LANGUAGE              0x15     /* kronos -> app, one byte: 0 = Korean, 1 = English */
+#define CMD_SKIN                  0x16     /* kronos -> app, one byte: 0 = A, 1 = B, 2 = C */
 #define ACK_SHOW_OK               0x15
 #define ACK_HIDE_OK               0x16
 #define ACK_DISPLAY_ON_OK         0x17
@@ -144,6 +148,7 @@ static DWORD  g_pollStart = 0;
  * after start-up) the internal logs are moved to \MD\saved_*.txt - added to the end, read back, and only then deleted -
  * and logging goes on in \MD\cpview_log.txt until the stick is pulled. --- */
 #define LOG_TIMER_ID   4
+#define UI_TIMER_ID    5                  /* the sign on the page moves */
 #define LOG_PERIOD_MS  2000
 #define LOG_SETTLED    3                  /* periods in a row with \MD there */
 #define LOG_MAX        (1024 * 1024)      /* the internal file starts over beyond this */
@@ -219,15 +224,16 @@ static void logTimer(void)
         L"\\Storage Card\\System\\cpview_log.txt" };                          /* the last one: where builds up to v20 left it */
     static const WCHAR *const to[] = { L"\\MD\\saved_cpview_log.txt", L"\\MD\\saved_cplink_log.txt",
         L"\\MD\\saved_old_cpview_log.txt" };
-    static int there = 0, tries = 0; int i, r[3], bad = 0;
+    static int there = 0, tries = 0, seen = 0; int i, r[3], bad = 0;
     if (GetFileAttributes(L"\\MD") == 0xFFFFFFFF) {
-        there = tries = 0;
+        there = tries = seen = 0; cpcap_stick(0);
         if (g_logOnStick) {
             EnterCriticalSection(&g_logLock); openLogAt(FLASH_LOG); g_logOnStick = 0; LeaveCriticalSection(&g_logLock);
             LG(L"log: USB stick gone, back on the internal flash\r\n");
         }
         return;
     }
+    if (seen < LOG_SETTLED && ++seen == LOG_SETTLED) { cpcap_want(GetFileAttributes(L"\\MD\\cpview_capture.txt") != 0xFFFFFFFF); cpcap_stick(1); }
     if (g_logOnStick || tries >= 10 || ++there < LOG_SETTLED) return;
     EnterCriticalSection(&g_logLock);
     closeLog();
@@ -355,6 +361,7 @@ static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
 /* our own messages, clear of the key hook's (WM_APP + 0x20..0x24, see tools/cphook) */
 #define WM_SESSION   (WM_APP + 0x31)     /* link thread -> window: wp = 1 session live, 0 = over */
 #define WM_HOSTUI    (WM_APP + 0x32)     /* link thread -> window: show the car's own screen */
+#define WM_STATUS    (WM_APP + 0x33)     /* any thread -> window: the connection page has news */
 
 static void needKey(void) { cplink_send_command(&g_lk, CPCMD_KEYFRAME); }
 static void cb_video(const unsigned char *d, int n, void *c)
@@ -371,21 +378,24 @@ static void micSink(const void *pcm, int len, int rate, void *c) { (void)c; cpli
 static void cb_mic(int rate, void *c) { (void)c; cpmic_set(rate, micSink, NULL); }
 static void gpsSink(const char *s, int n, void *c) { (void)c; cplink_send_gnss(&g_lk, s, n); }
 static void cb_hostui(void *c)        { (void)c; PostMessage(g_hwnd, WM_HOSTUI, 0, 0); }
+static void cb_prepare(void *c)       { (void)c; cpvideo_prepare(); }
+static void cb_status(void *c)        { (void)c; PostMessage(g_hwnd, WM_STATUS, 0, 0); }
 static void cb_plugged(int on, cp_mode_t m, void *c)
 {
     (void)c;
     LG(L"  link: %s mode=%d\r\n", on ? L"PLUGGED" : L"UNPLUGGED", (int)m);
     if (g_cpEvt) { if (on) SetEvent(g_cpEvt); else ResetEvent(g_cpEvt); }   /* session live -> hook intercepts keys */
     if (!on) { cpvideo_reset(); cpaudio_close(); }
-    cpgps_set(on && m == CP_MODE_CARPLAY, gpsSink, NULL);
+    cpgps_set(CPLINK_POSITION && on && m == CP_MODE_CARPLAY, gpsSink, NULL);
     PostMessage(g_hwnd, WM_SESSION, on, 0);       /* tone, amp and standby page belong to the window's thread */
 }
 static DWORD WINAPI linkThread(LPVOID p)
 {
     cplink_cb_t cb; cp_open_t cfg;
     (void)p;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);    /* sound must not wait for the decoder; it only copies */
     cb.on_video = cb_video; cb.on_audio = cb_audio; cb.on_plugged = cb_plugged; cb.ctx = NULL;
-    cb.on_mic = cb_mic; cb.on_host_ui = cb_hostui;
+    cb.on_mic = cb_mic; cb.on_host_ui = cb_hostui; cb.on_status = cb_status; cb.on_prepare = cb_prepare;
     memset(&cfg, 0, sizeof(cfg));
     cfg.width = 800; cfg.height = 480; cfg.fps = 30;
     cfg.format = 5; cfg.packetMax = 49152; cfg.iBoxVersion = 2; cfg.phoneWorkMode = 2;
@@ -398,7 +408,7 @@ static DWORD WINAPI linkThread(LPVOID p)
             }
             cplink_close(&g_lk);                  /* reports UNPLUGGED if a session was live */
         }
-        Sleep(500);
+        Sleep(200);
     }
     g_stopped = 1; LG(L"  link: KILL FILE appeared -> dongle link stopped until the next boot\r\n");
     InvalidateRect(g_hwnd, NULL, TRUE);
@@ -454,6 +464,7 @@ static void startLink(void)
 {
     HANDLE t;
     if (g_linkOn || g_passive || g_killed) return;
+    cpcap_start();
     installDlls();
     if (cpvideo_init(g_hwnd, 800, 480, needKey) != 0) { g_noVideo = 1; LG(L"  link: NO VIDEO - cpdec.dll missing or no memory (see cplink_log.txt); sound still works\r\n"); }
     /* Plug-and-play: start the link thread always. It connects when a CarlinKit dongle is present and
@@ -586,7 +597,7 @@ static int touch(HWND h, int action, LPARAM lp)
 {
     static int down = 0; static DWORD last = 0;
     RECT rc; int x = (short)LOWORD(lp), y = (short)HIWORD(lp); DWORD now = GetTickCount();
-    if (!g_lk.plugged) { down = 0; return 0; }
+    if (!g_lk.running) { down = 0; return 0; }          /* before the picture there is nothing on the phone's side to touch */
     if (action == CP_TOUCH_DOWN) { down = 1; SetCapture(h); }
     else if (!down) return 1;
     else if (action == CP_TOUCH_UP) { down = 0; ReleaseCapture(); }
@@ -621,20 +632,77 @@ static void onKronosCmd(HWND h, unsigned int cmd)
     }
 }
 
+
+/* The connection page, up while the dongle is there and no phone is. The first wireless connection is made on the phone:
+ * its owner must know which name to look for, and that is the dongle's, not ours. */
+static int buttons(void)                        /* 0 = none, 1 = connect and pair, 2 = the wide one: cable, or wireless again */
+{
+    LONG st = g_lk.status;
+    if (g_stopped || g_noVideo || g_lk.running) return 0;
+    if (g_lk.wiredAt) return 2;
+    if (!g_lk.open || g_lk.rebootAt) return 0;
+    if (g_lk.plugged) return g_lk.wireless ? 2 : 0;
+    return st >= CP_ST_FOUND && st != CP_ST_PAIRING ? 2 : 1;        /* a phone is on its way over the air */
+}
+
+static int g_pressed = -1;                      /* button under the finger */
+
+static void redraw(HWND h) { RECT r, s; ui_buttonRect(0, &r); ui_buttonRect(1, &s); r.right = s.right; InvalidateRect(h, &r, FALSE); }
+
+/* finger on the page. A button acts when it is let go, like the stock ones. 1 = taken */
+static int pressButton(HWND h, UINT m, LPARAM lp)
+{
+    static int kind; int was = g_pressed, now;
+    if (m == WM_LBUTTONDOWN) { if ((kind = buttons()) == 0 || (g_pressed = ui_hit((short)LOWORD(lp), (short)HIWORD(lp))) < 0) return 0; SetCapture(h); redraw(h); return 1; }
+    if (was < 0) return 0;
+    now = ui_hit((short)LOWORD(lp), (short)HIWORD(lp));
+    if (m == WM_LBUTTONUP || (kind == 2 ? now < 0 : now != was)) { g_pressed = -1; ReleaseCapture(); redraw(h); }
+    if (m == WM_LBUTTONUP && (kind == 2 ? now >= 0 : now == was) && buttons() == kind) {      /* not if the page has changed under the finger */
+        if (kind == 2) { LG(L"tap -> %s\r\n", g_lk.wiredAt ? L"wireless again" : L"cable"); cplink_wired(&g_lk, !g_lk.wiredAt); }
+        else {
+            LG(L"tap -> %s\r\n", was ? L"pair a new phone" : L"connect the known phone");
+            g_lk.pairAt = was ? GetTickCount() | 1 : 0;
+            cplink_connect(&g_lk, was);
+        }
+    }
+    return 1;
+}
+
+static void widen(WCHAR *to, const char *s) { while ((*to++ = (WCHAR)(unsigned char)*s++) != 0) ; }
+
+static void paintPage(HWND h, HDC dc, const RECT *dirty)
+{
+    static const BYTE what[][3] = {              /* by cp_status_t: text, what to do, still going on */
+        { S_READY, T_WAIT, 0 }, { S_SEARCHING, T_WAIT, 1 }, { S_NOT_FOUND, T_BT_ON, 0 }, { S_FAILED, T_RETRY, 0 }, { S_OPEN, T_CHOOSE, 1 },
+        { S_FOUND, T_CONNECTING, 1 }, { S_PAIRING, T_CONFIRM, 1 }, { S_BLUETOOTH, T_CONFIRM, 1 }, { S_WIFI, T_STARTING, 1 } };
+    ui_page_t p; WCHAR name[32], pin[16]; LONG st = g_lk.status; int m, t;
+    memset(&p, 0, sizeof(p)); p.pressed = g_pressed;
+    if (st < 0 || st >= (LONG)(sizeof(what) / sizeof(what[0]))) st = 0;
+    if (g_stopped)       { m = S_STOPPED; t = T_STOPPED; }
+    else if (g_noVideo)  { m = S_NO_VIDEO; t = T_NO_VIDEO; }
+    else if (g_lk.wiredAt) { m = S_WIRED; t = T_WIRED; p.busy = 1; }
+    else if (g_lk.plugged) { p.busy = 1; m = g_lk.wireless && !g_lk.running ? S_BLUETOOTH : S_PHONE; t = m == S_PHONE ? T_STARTING : T_WIFI_WAIT; }
+    else if (g_lk.rebootAt && GetTickCount() - g_lk.rebootAt < 60000) { m = S_REBOOT; t = T_REBOOT; p.busy = 1; }
+    else if (!g_lk.open) { m = S_NO_DONGLE; t = T_PLUG; }
+    else {
+        m = what[st][0]; t = what[st][1]; p.busy = what[st][2];
+        if (g_lk.wifiFails && st < CP_ST_FOUND) t = T_WIFI_FAILED;      /* Bluetooth worked, but no picture came over Wi-Fi */
+        widen(name, g_lk.btName); widen(pin, g_lk.pin);
+        p.label = ui_s(L_NAME); p.value = name; p.pin = pin;
+    }
+    p.main = ui_s(m); p.sub = ui_s(t);
+    p.buttons = buttons(); p.wide = ui_s(g_lk.wiredAt ? B_WIRELESS : B_WIRED);
+    m = cpcap_state();
+    if (m != CAP_IDLE) p.note = ui_s(m == CAP_MOVING ? N_COPYING : m == CAP_MOVED ? N_COPIED : N_COPY_FAILED);
+    ui_paint(dc, dirty, &p);
+    if (p.busy) SetTimer(h, UI_TIMER_ID, UI_STEP_MS, NULL); else KillTimer(h, UI_TIMER_ID);
+}
+
 static void paint(HWND h)
 {
-    PAINTSTRUCT ps; HDC dc; RECT rc, r; HBRUSH b;
-    dc = BeginPaint(h, &ps);
-    if (cpvideo_paint(dc)) { EndPaint(h, &ps); return; }
-    GetClientRect(h, &rc);
-    b = CreateSolidBrush(RGB(0, 0, 0)); FillRect(dc, &rc, b); DeleteObject(b);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
-    r = rc; r.bottom = rc.bottom / 2;
-    DrawText(dc, L"CarPlay / Android Auto", -1, &r, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
-    SetTextColor(dc, RGB(160, 200, 255));
-    r = rc; r.top = rc.bottom / 2 + 20;
-    DrawText(dc, g_stopped ? L"Stopped by cpview_off.txt - restart without it" : g_noVideo ? L"cpdec.dll is missing - no picture possible" : g_lk.plugged ? L"Phone connected - waiting for the picture..." : L"Connect the dongle - waiting...", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
+    PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
+    if (cpvideo_paint(dc)) { KillTimer(h, UI_TIMER_ID); ui_free(); }
+    else paintPage(h, dc, &ps.rcPaint);
     EndPaint(h, &ps);
 }
 
@@ -655,6 +723,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
                 g_lastHi = (int)hi;
             }
         }
+        if (len == 1 && (cmd == CMD_LANGUAGE || cmd == CMD_SKIN)) {       /* changed in the unit's settings; the file is written later */
+            if (cmd == CMD_LANGUAGE) ui_language((int)(lp & 0xFF)); else ui_skin((int)(lp & 0xFF));
+            if (!g_lk.running) InvalidateRect(h, NULL, FALSE);
+        }
         if (g_armed && !g_killed) onKronosCmd(h, cmd);   /* never act before the USB arm/kill check */
         return 0;
     }
@@ -662,7 +734,19 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_PAINT:              paint(h); return 0;
     case WM_TIMER:
         if (wp == 1) { LG(L"auto-exit timer\r\n"); PostQuitMessage(0); return 0; }
-        if (wp == LOG_TIMER_ID) { logTimer(); noticeCheck(h); return 0; }
+        if (wp == UI_TIMER_ID) {
+            RECT r;
+            if (!IsWindowVisible(h)) KillTimer(h, UI_TIMER_ID);      /* the next paint starts it again */
+            else { ui_iconRect(&r); InvalidateRect(h, &r, FALSE); }
+            return 0;
+        }
+        if (wp == LOG_TIMER_ID) {
+            static int note = CAP_IDLE;
+            logTimer(); noticeCheck(h);
+            if (!g_lk.running && IsWindowVisible(h) && ui_barChanged()) { RECT r; ui_barRect(&r); InvalidateRect(h, &r, FALSE); }
+            if (note != cpcap_state()) { note = cpcap_state(); if (!g_lk.running) InvalidateRect(h, NULL, FALSE); }
+            return 0;
+        }
         if (wp == POLL_TIMER_ID) {
             /* AUTO-ARM by default, kill-file FIRST (v8: no arm file - boot straight into operation).
              * A \MD\cpview_off.txt still forces inert. Wait for \MD to mount (so the kill file is
@@ -698,18 +782,20 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
             return 0;
         }
         return 0;
-    case WM_LBUTTONDOWN:        if (touch(h, CP_TOUCH_DOWN, lp)) return 0; LG(L"tap -> re-raise\r\n"); raiseSelf(h); return 0;
-    case WM_MOUSEMOVE:          touch(h, CP_TOUCH_MOVE, lp); return 0;
-    case WM_LBUTTONUP:          touch(h, CP_TOUCH_UP, lp); return 0;
+    case WM_LBUTTONDOWN:        if (touch(h, CP_TOUCH_DOWN, lp) || pressButton(h, m, lp)) return 0; LG(L"tap -> re-raise\r\n"); raiseSelf(h); return 0;
+    case WM_MOUSEMOVE:          if (!pressButton(h, m, lp)) touch(h, CP_TOUCH_MOVE, lp); return 0;
+    case WM_LBUTTONUP:          if (!pressButton(h, m, lp)) touch(h, CP_TOUCH_UP, lp); return 0;
     case WM_LBUTTONDBLCLK:      /* a slot app must not end itself: only the Explorer-run variant does */
         if (g_passive) { LG(L"double-tap -> exit\r\n"); PostQuitMessage(0); }
-        else touch(h, CP_TOUCH_DOWN, lp);
+        else if (!touch(h, CP_TOUCH_DOWN, lp)) pressButton(h, WM_LBUTTONDOWN, lp);
         return 0;
     case WM_SESSION:
+        SetThreadPriority(GetCurrentThread(), wp ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL);     /* touches must not wait for the decoder */
         if (wp) { videoStop(); if (IsWindowVisible(h)) grabAudio(); }
         InvalidateRect(h, NULL, TRUE);
         return 0;
     case WM_HOSTUI:             showCarScreen(h); return 0;
+    case WM_STATUS:             if (!g_lk.running) InvalidateRect(h, NULL, FALSE); return 0;
     case WM_ACTIVATE:           LG(L"WM_ACTIVATE active=0x%04X\r\n", (DWORD)(wp & 0xFFFF)); break;
     case WM_KILLFOCUS:          LG(L"WM_KILLFOCUS\r\n"); break;
     /* capture any hard-key / SWC / rotary that arrives as a real Windows key message (the other
@@ -731,8 +817,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         case 323: case 332: cpcmd = CPCMD_SIRI; break;/* voice end / long-press variant -> Siri toggle (verify) */
         case 309: cpcmd = CPCMD_KEY_CALL;    break;   /* call       (order-matched; verify on the live CarPlay run) */
         case 308: cpcmd = CPCMD_KEY_ENDCALL; break;   /* call end   */
-        case 301: cpcmd = CPCMD_KEY_PREV;    break;   /* SWC track prev (captured on-unit: prev/next = 301/302) */
-        case 302: cpcmd = CPCMD_KEY_NEXT;    break;   /* SWC track next */
+        case 301: cpcmd = CPCMD_KEY_NEXT;    break;   /* SWC track next (the other way round it skipped backwards, tried on the unit) */
+        case 302: cpcmd = CPCMD_KEY_PREV;    break;   /* SWC track prev */
         default:  break;                              /* volume/other = not forwarded (MICOM handles volume) */
         }
         LG(L"[+%6ums] hardkey code=%u -> cpcmd=%u%s\r\n", GetTickCount() - g_t0, (DWORD)wp, cpcmd, (cpcmd && g_lk.plugged) ? L" sent" : L"");
@@ -767,7 +853,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     g_t0 = GetTickCount();
     readSlotConfig();
     GetLocalTime(&st);
-    LG(L"\r\n======== cpview v22 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
+    LG(L"\r\n======== cpview v28 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
        g_passive ? L"DEV/PASSIVE(no kronos)" : L"CITIZEN(auto-arm, kill-file first)", g_slotName, g_slotIdx);
 

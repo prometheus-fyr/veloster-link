@@ -1,0 +1,39 @@
+# The app's texts: name | Korean | English. The CE compiler does not read UTF-8, so mkstr.py turns this into ui_text.h: python mkstr.py
+S_READY       | 동글이 준비되었습니다 | Dongle ready
+S_SEARCHING   | 휴대폰을 찾고 있습니다 | Looking for your phone
+S_NOT_FOUND   | 휴대폰을 찾지 못했습니다 | Phone not found
+S_FAILED      | 연결하지 못했습니다 | Could not connect
+S_OPEN        | 새 휴대폰을 기다리고 있습니다 | Waiting for a new phone
+S_FOUND       | 휴대폰을 찾았습니다 | Phone found
+S_PAIRING     | 휴대폰을 등록하고 있습니다 | Pairing your phone
+S_BLUETOOTH   | 블루투스로 연결되었습니다 | Bluetooth connected
+S_WIFI        | Wi-Fi로 연결되었습니다 | Wi-Fi connected
+S_PHONE       | 휴대폰이 연결되었습니다 | Phone connected
+S_NO_DONGLE   | 동글을 연결해 주세요 | Connect the dongle
+S_WIRED       | 유선 연결을 기다리고 있습니다 | Waiting for the cable
+S_REBOOT      | 동글을 다시 시작하고 있습니다 | Restarting the dongle
+S_STOPPED     | 앱이 꺼져 있습니다 | The app is switched off
+S_NO_VIDEO    | 화면을 표시할 수 없습니다 | No picture possible
+T_WAIT        | 잠시만 기다려 주세요 | Please wait
+T_BT_ON       | 휴대폰의 블루투스를 켜고 다시 시도해 주세요 | Turn on the phone's Bluetooth and retry
+T_RETRY       | 다시 시도해 주세요 | Please try again
+T_CHOOSE      | 휴대폰 블루투스 설정에서 아래 이름을 선택하세요 | Choose this name in the phone's Bluetooth
+T_CONNECTING  | 연결하고 있습니다 | Connecting
+T_CONFIRM     | 휴대폰에서 연결을 승인해 주세요 | Confirm on your phone
+T_WIFI_WAIT   | Wi-Fi 연결을 기다리고 있습니다 | Waiting for the phone to join over Wi-Fi
+T_STARTING    | 화면을 불러오고 있습니다 | Starting the picture
+T_WIFI_FAILED | iPhone 일반 > CarPlay에서 차량을 지우고 다시 등록 | Forget the car in iPhone CarPlay settings
+T_WIRED       | 휴대폰을 케이블로 동글에 연결해 주세요 | Plug your phone into the dongle
+T_REBOOT      | 잠시만 기다려 주세요 | Please wait
+T_PLUG        | USB 단자에 CarPlay 동글을 꽂아 주세요 | Plug the CarPlay dongle into the USB port
+T_STOPPED     | USB에서 cpview_off.txt를 지우고 다시 켜 주세요 | Delete cpview_off.txt from USB and restart
+T_NO_VIDEO    | cpdec.dll 파일이 없습니다 | cpdec.dll is missing
+L_NAME        | 동글 이름 | Dongle name
+L_PIN         | 인증 번호 | PIN
+B_CONNECT     | 휴대폰 연결 | Connect phone
+B_WIRED       | 유선으로 연결 | Use a cable
+B_WIRELESS    | 무선으로 연결 | Use wireless
+B_PAIR        | 새 휴대폰 등록 | Pair new phone
+N_COPYING     | 기록을 옮기는 중입니다. USB를 뽑지 마세요 | Saving logs. Do not remove the USB stick
+N_COPIED      | 기록을 USB로 옮겼습니다. 뽑아도 됩니다 | Logs saved. You can remove the USB stick
+N_COPY_FAILED | 기록을 옮기지 못했습니다. USB 용량을 확인하세요 | Logs not saved. Is the USB stick full?

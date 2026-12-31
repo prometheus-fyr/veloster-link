@@ -18,6 +18,7 @@
 /* needKey is called (from any thread) when only an IDR picture can get us going again */
 int  cpvideo_init(HWND wnd, int w, int h, void (*needKey)(void));     /* once; 0 = ok, 1 = no usable cpdec.dll (no picture), <0 = no memory */
 void cpvideo_frame(const unsigned char *annexb, int len);             /* one picture; copied */
+void cpvideo_prepare(void);     /* the phone is connecting: the first picture then shows about a second sooner */
 void cpvideo_reset(void);          /* session over: drop everything, back to "no picture" */
 void cpvideo_show(int on);         /* our window is shown / hidden (reverse gear!) */
 int  cpvideo_paint(HDC dc);        /* WM_PAINT: 1 = drew the last picture, 0 = there is none */

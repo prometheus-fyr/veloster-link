@@ -20,13 +20,13 @@ set "FAIL="
 
 echo === app\cplink (dongle transport + protocol + sinks; linked into cpview and cpushtest) ===
 pushd "%ROOT%app\cplink" & if not exist out mkdir out
-for %%M in (cpusb cplink cpaudio cpmic cppush cplog cpscreen cpite cplayer cprear cpgps cpvideo) do clmips.exe %CFLAGS% /Foout\%%M.obj %%M.c || set FAIL=1
+for %%M in (cpusb cplink cpaudio cpmic cppush cplog cpscreen cpite cplayer cprear cpgps cpcap cpvideo) do clmips.exe %CFLAGS% /Foout\%%M.obj %%M.c || set FAIL=1
 popd
 pushd "%ROOT%app\cpdec" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\cpdec_load.obj cpdec_load.c || set FAIL=1
 popd
 rem cpdec.dll itself is made by app\cpdec\build.sh (clang, in WSL/Linux/macOS); see docs\BUILD(.en).md
-set "CPLINK=%ROOT%app\cplink\out\cpusb.obj %ROOT%app\cplink\out\cplink.obj %ROOT%app\cplink\out\cpaudio.obj %ROOT%app\cplink\out\cpmic.obj %ROOT%app\cplink\out\cppush.obj %ROOT%app\cplink\out\cplog.obj %ROOT%app\cplink\out\cpscreen.obj %ROOT%app\cplink\out\cpite.obj %ROOT%app\cplink\out\cplayer.obj %ROOT%app\cplink\out\cprear.obj %ROOT%app\cplink\out\cpgps.obj %ROOT%app\cplink\out\cpvideo.obj %ROOT%app\cpdec\out\cpdec_load.obj"
+set "CPLINK=%ROOT%app\cplink\out\cpusb.obj %ROOT%app\cplink\out\cplink.obj %ROOT%app\cplink\out\cpaudio.obj %ROOT%app\cplink\out\cpmic.obj %ROOT%app\cplink\out\cppush.obj %ROOT%app\cplink\out\cplog.obj %ROOT%app\cplink\out\cpscreen.obj %ROOT%app\cplink\out\cpite.obj %ROOT%app\cplink\out\cplayer.obj %ROOT%app\cplink\out\cprear.obj %ROOT%app\cplink\out\cpgps.obj %ROOT%app\cplink\out\cpcap.obj %ROOT%app\cplink\out\cpvideo.obj %ROOT%app\cpdec\out\cpdec_load.obj"
 
 echo === app\cpusbd (kernel driver for the dongle, CPD1:) ===
 pushd "%ROOT%app\cpusbd" & if not exist out mkdir out
@@ -44,9 +44,10 @@ pushd "%ROOT%app\cpview" & if not exist out mkdir out
 rem citizen variant (-D CPVIEW_DEFAULT_TYPHON): installed as the factory source-slot app. It carries the DLLs it needs.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\embed\embed.ps1" out\dlls.c "g_cpdecDll=%ROOT%app\cpdec\out\cpdec.dll" "g_cpusbdDll=%ROOT%app\cpusbd\out\cpusbd.dll" "g_hookDll=%ROOT%tools\cphook\out\MatMessage.dll" || set FAIL=1
 clmips.exe %CFLAGS% /Foout\dlls.obj out\dlls.c || set FAIL=1
-clmips.exe %CFLAGS% /D CPVIEW_DEFAULT_TYPHON /I..\cplink /Foout\cpview_typhon.obj cpview.c && link.exe %LFLAGS% /OUT:out\cpview_typhon.exe out\cpview_typhon.obj out\dlls.obj %CPLINK% %DSHOW% coredll.lib corelibc.lib || set FAIL=1
+clmips.exe %CFLAGS% /Foout\ui.obj ui.c || set FAIL=1
+clmips.exe %CFLAGS% /D CPVIEW_DEFAULT_TYPHON /I..\cplink /Foout\cpview_typhon.obj cpview.c && link.exe %LFLAGS% /OUT:out\cpview_typhon.exe out\cpview_typhon.obj out\ui.obj out\dlls.obj %CPLINK% %DSHOW% coredll.lib corelibc.lib || set FAIL=1
 rem passive/diagnostic variant
-clmips.exe %CFLAGS% /I..\cplink /Foout\cpview.obj cpview.c && link.exe %LFLAGS% /OUT:out\cpview.exe out\cpview.obj %CPLINK% %DSHOW% coredll.lib corelibc.lib || set FAIL=1
+clmips.exe %CFLAGS% /I..\cplink /Foout\cpview.obj cpview.c && link.exe %LFLAGS% /OUT:out\cpview.exe out\cpview.obj out\ui.obj %CPLINK% %DSHOW% coredll.lib corelibc.lib || set FAIL=1
 popd
 
 echo === tools\cpvid (DirectShow decode/render probe) ===
@@ -57,6 +58,11 @@ popd
 echo === tools\audiotest (audio-source finder) ===
 pushd "%ROOT%tools\audiotest" & if not exist out mkdir out
 clmips.exe %CFLAGS% /Foout\audiotest.obj audiotest.c && link.exe %LFLAGS% /OUT:out\audiotest.exe out\audiotest.obj coredll.lib corelibc.lib || set FAIL=1
+popd
+
+echo === tools\pcmtest (the app's own sound output, without the dongle) ===
+pushd "%ROOT%tools\pcmtest" & if not exist out mkdir out
+clmips.exe %CFLAGS% /Foout\pcmtest.obj pcmtest.c && link.exe %LFLAGS% /OUT:out\pcmtest.exe out\pcmtest.obj "%ROOT%app\cplink\out\cpaudio.obj" "%ROOT%app\cplink\out\cplog.obj" coredll.lib corelibc.lib || set FAIL=1
 popd
 
 echo === tools\usbprobe (USB / DShow / process probe) ===

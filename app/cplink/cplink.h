@@ -11,7 +11,8 @@
  *
  * Message order, timing and the audio announcements follow what node-CarPlay does and what
  * cluth17/window-ce-mips-carplay-starter (docs/CARPLAY.md, carplay/cpproto.c) observed with a real
- * CPC200-CCPA, firmware 2025.10.15. The code is our own; NOT yet verified with our own dongle.
+ * CPC200-CCPA, firmware 2025.10.15. The code is our own; it works with our own dongle
+ * (firmware 2026.07.31.1733), by cable and wireless.
  */
 #ifndef CPLINK_H
 #define CPLINK_H
@@ -19,6 +20,7 @@
 #include "cpusb.h"
 
 #define CPLINK_MAGIC   0x55AA55AA
+#define CPLINK_POSITION 1      /* give the phone the car's position */
 
 typedef struct { DWORD magic; DWORD length; DWORD type; DWORD type_chk; } cp_hdr_t;
 
@@ -34,7 +36,10 @@ typedef struct { DWORD magic; DWORD length; DWORD type; DWORD type_chk; } cp_hdr
 #define CP_LOGO         0x09
 #define CP_DISCONNECT   0x0f   /* host->box: disconnect phone (NOT box settings - that is 0x19) */
 #define CP_BTADDR       0x0a
-#define CP_BTPIN        0x0c
+#define CP_BTPIN        0x0c   /* box->host: PIN of the Bluetooth pairing that is going on */
+#define CP_BTNAME       0x0d   /* box->host: the name the phone finds the dongle under */
+#define CP_WIFINAME     0x0e   /* box->host: the name of its Wi-Fi network */
+#define CP_PAIREDLIST   0x12   /* box->host: the phones it knows */
 #define CP_MANUFACTURER 0x14
 #define CP_CLOSEDONGLE  0x15
 #define CP_MULTITOUCH   0x17
@@ -42,6 +47,7 @@ typedef struct { DWORD magic; DWORD length; DWORD type; DWORD type_chk; } cp_hdr
 #define CP_GNSS         0x29   /* host->box: length(u32) + NMEA sentences, the car's position */
 #define CP_MEDIADATA    0x2a   /* box->host: now-playing metadata */
 #define CP_SENDFILE     0x99   /* host->box: a config file (name + content), e.g. /tmp/screen_dpi */
+#define CP_REBOOT       0xCD   /* host->box: start again; new Wi-Fi settings count from then on */
 #define CP_HEARTBEAT    0xAA   /* host->box every ~2s */
 #define CP_SOFTVERSION  0xCC   /* box->host: software version string */
 
@@ -88,13 +94,28 @@ typedef struct {
 #define CPCMD_WIFI_ON      1000
 #define CPCMD_CONNECT      1002   /* connect to the last phone */
 #define CPCMD_PAIR         1012   /* open for pairing */
+/* from the dongle: how the wireless connection is getting on */
+#define CPCMD_SCANNING     1003
+#define CPCMD_FOUND        1004
+#define CPCMD_NOT_FOUND    1005
+#define CPCMD_FAILED       1006
+#define CPCMD_BT_ON        1007
+#define CPCMD_BT_OFF       1008
+#define CPCMD_WIFI_JOINED  1009
+#define CPCMD_PAIR_START   1011
+
+/* for the connection page. From CP_ST_FOUND on a phone is busy connecting: nothing may be started over it */
+typedef enum { CP_ST_READY = 0, CP_ST_SEARCHING, CP_ST_NOT_FOUND, CP_ST_FAILED, CP_ST_OPEN /* for pairing */,
+               CP_ST_FOUND, CP_ST_PAIRING, CP_ST_BLUETOOTH, CP_ST_WIFI } cp_status_t;
 
 typedef struct {
     void (*on_video)(const unsigned char *h264, int len, void *ctx);
     void (*on_audio)(const unsigned char *pcm, int len, int rate, int ch, void *ctx);
     void (*on_plugged)(int connected, cp_mode_t mode, void *ctx);
+    void (*on_prepare)(void *ctx);               /* the picture comes in a moment (phase 7) */
     void (*on_mic)(int rate, void *ctx);         /* the phone listens: 16000 or 8000 Hz; 0 = no longer */
     void (*on_host_ui)(void *ctx);               /* the phone asks for the car's own screen */
+    void (*on_status)(void *ctx);                /* open, status, btName or pin changed: draw the connection page again */
     void *ctx;
 } cplink_cb_t;
 
@@ -104,6 +125,11 @@ typedef struct {
     cp_mode_t    mode;
     volatile LONG open;       /* pipe is up: sends are allowed */
     volatile LONG plugged;    /* a phone session is live */
+    volatile LONG running;    /* and its picture has started (phase 8): only now commands for the phone go out */
+    volatile LONG wireless;   /* the session goes over Wi-Fi */
+    volatile LONG wifiFails;  /* wireless tries in a row that ended without a picture */
+    volatile LONG status;     /* cp_status_t */
+    char         btName[32], wifiName[32], pin[16];   /* "" = not known. The last byte is always 0, so any thread may read them */
     volatile LONG night;      /* wanted look: 1 = night. Kept across sessions */
     volatile LONG gnss;       /* this session has been told that positions follow */
     int          micSiri, micCall, micFormat, micRate;   /* who listens; format 5 = 16 kHz, 3 = 8 kHz */
@@ -114,6 +140,16 @@ typedef struct {
     unsigned char *rxbuf;     /* payload buffer */
     int          rxcap;
     int          skipped;     /* bytes thrown away while looking for a header */
+    volatile DWORD videoAt;   /* when the last picture came */
+    volatile LONG touchAt;    /* a finger went down on a still picture then (0 = no): how long until it moves? */
+    volatile LONG known;      /* the dongle has a phone to look for */
+    volatile DWORD statusAt;  /* since when status is what it is */
+    volatile DWORD pairAt;    /* the user opened it for a new phone then (0 = no): the known one is left alone for a while */
+    volatile DWORD wiredAt;   /* the user wants the cable since then (0 = no) */
+    int          wiredStep;   /* heartbeat thread: what has been done for it */
+    volatile LONG otherChannel;  /* an earlier version left the dongle on another Wi-Fi channel */
+    volatile DWORD rebootAt;  /* the dongle was told to start again then (0 = no): it is gone for a while */
+    int          touches, touchSum, touchMax, pics, picBytes, readSum, readMax;     /* for the log, link thread only */
 } cplink_t;
 
 /* once, before any other call and before other threads may send */
@@ -132,6 +168,8 @@ int  cplink_pump(cplink_t *lk);
 int  cplink_send_touch(cplink_t *lk, int action, int x, int y);      /* x, y: 0..10000 */
 int  cplink_send_command(cplink_t *lk, DWORD value);
 int  cplink_send_heartbeat(cplink_t *lk);
+int  cplink_connect(cplink_t *lk, int pair);     /* 0 = look for the known phone, 1 = open for a new one */
+void cplink_wired(cplink_t *lk, int on);         /* 1 = break off the wireless connection and wait for the cable, 0 = wireless again */
 void cplink_set_night(cplink_t *lk, int on);     /* remembered; goes out now or with the next session */
 int  cplink_send_mic(cplink_t *lk, const void *pcm, int len, int rate);   /* 16-bit mono, at most 1280 bytes */
 int  cplink_send_gnss(cplink_t *lk, const char *nmea, int len);           /* CarPlay sessions only; len 0 = no position any more */

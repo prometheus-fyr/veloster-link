@@ -34,6 +34,7 @@
 | `LGU_ABRAHAM` | `Abraham.exe` 경로(키스트림 공급원) | `Abraham.exe` |
 | `LGU_IN` | 입력 `upgrade.lgu` | `upgrade.lgu` |
 | `LGU_OUT` | 출력 패키지 | `upgrade_cpview.lgu` |
+| `LGU_KEEP_MAP` | `1`이면 맵 데이터를 빼지 않음(약 3.7GB) | 뺌 |
 | `LGU_OUT_RECOVER` | `CPVIEW_RECOVER=1`일 때 출력(순정 DMB 복구 이미지) | `upgrade_recover.lgu` |
 | `LGU_VERSION` | 패키지 버전. 유닛에 깔린 것보다 높아야 합니다 | `5.2.21`, 복구 `5.2.22` |
 | `LGU_EXTRACTED` | 드라이버가 재사용할 추출 펌웨어 자산 폴더 | `../firmware-extracted` |

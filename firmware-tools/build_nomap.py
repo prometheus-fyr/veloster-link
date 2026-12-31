@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Build MAP-LESS upgrade package v5.2.09 (~380MB):
    drop all 'Storage Card4/*' (map, 3.36GB), keep everything else + 5 patches.
+   With LGU_KEEP_MAP=1 the map stays in (3.7GB package).
    Full rebuild from earliest changed entry. Header 0x260=5.2.09, 0x0c=size, 0x18=bodyCRC.
 """
 import sys,os,struct,zlib
@@ -13,6 +14,7 @@ LGU_OUT=(os.environ.get("LGU_OUT_RECOVER","upgrade_recover.lgu") if RECOVER
 EXD=os.environ.get("LGU_EXTRACTED",os.path.abspath(HERE+"/../firmware-extracted"))+"/"
 ZB=R.ZB; VSTR=os.environ.get("LGU_VERSION","5.2.22" if RECOVER else "5.2.21")+"(FS-KOR1)"   # must be higher than what is installed
 DROP_PREFIX="Storage Card4/"
+KEEP_MAP=os.environ.get("LGU_KEEP_MAP")=="1"
 BMPS=["Storage Card/skin/type_a/info/datc/datc_full_bg.bmp",
       "Storage Card/skin/type_a/info/datc/datc_full_wind_01.bmp",
       "Storage Card/skin/type_a/info/datc/datc_full_wind_02.bmp"]
@@ -164,7 +166,7 @@ def main(write=False):
     cd=rp(ZB+cdoff,cdsz)
     eraw=rp(ZB+cdoff+cdsz,fsz-(ZB+cdoff+cdsz)); eocd=bytearray(eraw[eraw.find(b"PK\x05\x06"):])
     z=R.open_zip(LGU_IN); new_raw=build_new_raw(z); PATCH=set(new_raw)
-    DROP=set(n for n in cmap if n.startswith(DROP_PREFIX))
+    DROP=set() if KEEP_MAP else set(n for n in cmap if n.startswith(DROP_PREFIX))
     print(f"drop {len(DROP)} map entries; patch {len(PATCH)}; keep {len(cmap)-len(DROP)}")
     for n in PATCH:  # full rebuild writes correct usize/csize/crc -> growth allowed
         _,lho,csize,method,flag=cmap[n]; lh=rp(ZB+lho,30); usize=struct.unpack_from("<I",lh,22)[0]
@@ -234,6 +236,7 @@ def main(write=False):
     struct.pack_into("<I",eocd,12,len(ncd)); struct.pack_into("<I",eocd,16,new_cdoff)
     tail+=eocd
     new_fsz=split_fileoff+len(tail)
+    assert new_fsz<1<<32, 'too big for the header and for a FAT32 stick'
     print(f"kept CD records={kept} new_cdoff={new_cdoff:#x} new filesize={new_fsz} (~{new_fsz/1e6:.1f} MB)")
 
     if not write:

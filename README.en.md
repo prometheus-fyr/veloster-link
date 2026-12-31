@@ -10,6 +10,20 @@ dongle directly, with **no Raspberry Pi or external board**.
 The app takes over an unused factory *source slot*, draws a CarPlay/AA surface, and relays
 projection video/audio/touch to and from the dongle.
 
+### What works now
+Checked in the real car with an iPhone on 2027-01-01.
+
+| | State |
+|---|---|
+| CarPlay over the cable | works |
+| Wireless CarPlay | works |
+| Playing music | works |
+| Switching to other apps of the unit and back | works |
+| Android Auto | **not tested.** Not expected to work yet: its video is of a kind our decoder cannot read, and the dongle is not told to accept Android phones. |
+
+What is new in v28 (faster connection, the cable button, sending the car's position again) has only been tested on the PC, not in the car yet. Calls, Siri and
+other open checks are listed in [`docs/STATUS.en.md`](docs/STATUS.en.md).
+
 ### Why the DMB slot
 Of the factory sources, the **DMB (terrestrial mobile-TV) source** was chosen to take over: the
 author does not use DMB, and Korea is winding its terrestrial DMB service down toward an expected
@@ -30,7 +44,7 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`app/cpview/`](app/cpview) | **Production app.** The CarPlay/AA standby screen + factory source-slot citizen (take / yield / retake, fail-safe with a USB kill-switch). |
 | [`app/cplink/`](app/cplink) | Dongle link: CarlinKit protocol, video queue, waveOut audio. Linked into cpview. |
 | [`app/cpdec/`](app/cpdec) | Software H.264 decoder DLL (`cpdec.dll`). The decoder itself comes from `third_party/`. |
-| [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). On the unit it loads and joins the USB stack; a real dongle is not yet verified. |
+| [`app/cpusbd/`](app/cpusbd) | USB kernel driver for the dongle (`cpusbd.dll`, `CPD1:`). Works on the unit with a real dongle. |
 | [`third_party/`](third_party) | Code taken from other projects, under its original licence. |
 | [`tools/cpdectest/`](tools/cpdectest) | Test probe: is the software decoder right and fast enough on the unit? No dongle needed. |
 | [`tools/itetest/`](tools/itetest) | Test probe: do colour conversion and scaling by the chip make 60 fps possible? No dongle needed. |
@@ -38,6 +52,9 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`tools/cpusbtest/`](tools/cpusbtest) | Test probe: tries the dongle driver step by step, without flashing. |
 | [`tools/cpvid/`](tools/cpvid) | Test probe: proves on-unit H.264 decode/render and reports the decoder/renderer the unit uses. |
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
+| [`tools/donglepc/`](tools/donglepc) | For the PC: tests the dongle on Windows with the app's own link code. |
+| [`tools/cpcap/`](tools/cpcap) | For the PC: reads the raw capture the app leaves, line by line, and takes out the pictures, the sound and the dongle's log. |
+| [`tools/pcmtest/`](tools/pcmtest) | Test probe: beeps in each format through the app's own sound output (`cpaudio`), without the dongle. |
 | [`tools/mictest/`](tools/mictest) | Test probe: records from the unit's microphone, without the dongle. |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | Test probe: shows the car position the unit hands to its navigation, read-only. |

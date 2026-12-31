@@ -66,7 +66,7 @@ Measured with `itetest` on 30 and 31 December 2026. The clip is 6 s of a scrolli
 - **The converter stopped once**, when 800x480 was cut into strips of 32 pixels at a ratio of 33/32. The unit had to be restarted. That
   method is gone.
 - **Reverse gear.** In `reartest` the converter was free at least 327 ms before the camera all five times. The new `reartest` (v5), which
-  uses the layer, has not been run yet.
+  uses the layer, was `GOOD` as well on 2026-12-31 (free at least 335 ms before, all five times).
 
 ### Fixed: stuck on our screen after starting with a USB stick
 - **Seen** on v21: now and then our screen came up first and no button changed it until the stick was pulled.
@@ -145,23 +145,37 @@ whether cpview is on screen:
 - **MODE** → not intercepted (stays the source switch).
 
 ## Remaining — without a dongle
-- [ ] **`reartest` (v5) once before flashing** — does the camera come up properly in reverse while the layer is in use? Flash v22 only after `GOOD`.
+- [x] **`reartest` (v5) once before flashing** (`GOOD` on 2026-12-31) — does the camera come up properly in reverse while the layer is in use? Flash v22 only after `GOOD`.
 - [ ] Check the app that draws right into the screen memory: nothing broken when the volume bar or another screen comes up on top,
   or after reversing. If there is trouble, start with a stick that has a file
   `cpview_gdi.txt`, then swap in the dongle: until the next start the old way of drawing is used.
 
 ## Remaining — dongle (CarlinKit)
-Talking to the dongle was only checked in an emulator on the PC (★unverified on the unit). With the unit on, swap the USB
-stick for the dongle and press DMB.
+CarPlay over the cable and wireless, music, and switching to other apps and back were checked in the car (2027-01-01, iPhone). An empty box below has not
+been checked yet.
 - [ ] **New way of showing pictures** — scrolling does not wobble, the volume display is seen on top, the picture is back after reverse gear.
   If the screen stays black, switch it off with `cpview_nolayer.txt`.
-- [ ] **Screen change** — it moves on from `Connect the dongle - waiting...`
-- [ ] **Whole session** — connecting sets `cp_vlink`, and the phone's picture, sound and touch work
+- [x] **Screen change** — from the connection page to CarPlay, and to other apps of the unit and back.
+- [x] **Cable and wireless** — both work. Wireless had failed because of an old CarPlay entry on the iPhone ([CPLINK](CPLINK.en.md)).
+- [x] **Sound test `pcmtest`** — all four steps heard (2027-01-01). Sessions have sound too; before, the phone's sound output was set elsewhere.
+- [x] **Raw capture** (v24) — stored on the unit and moved to the stick.
+- [x] **Sound breaking up** — solved in v26 (heard on the unit, 2027-01-01).
+- [ ] **v28** — keeps looking for the phone, first picture sooner, the "Use a cable" button. Only checked with a fake dongle on the PC. How the real one takes the
+  button is not known.
+- [ ] **Status bar** — time and Bluetooth sign at the bottom of the app's page.
+- [ ] **USB hub** — dongle and stick together (the stock USB stack has a hub driver).
+- [ ] **Android Auto** — not tested. Its video is Baseline (CAVLC), which `cpdec.dll` cannot read, and `/etc/android_work_mode` is not sent. The unit's hardware decoder
+  does Baseline, so it may work through `cppush`.
+- [ ] **Skipping a backlog of pictures** — in the first dongle session (v22) 300 pictures took 11.3 to 12.9 s, 5.3 to 11.0 s of it
+  processing, and picture and touch were slow. v23 asks for a key picture once it is more than 0.25 s behind and drops what waits
+  before it. v23 on the unit: the first 300 pictures took 111 ms on average and 994 at most (67 skipped),
+  the next 300 29 ms and 182 at most. It still feels slow. v24 asks for fewer key pictures (it was every 5 s) and logs the time from a touch to the next picture.
+- [x] **Whole session** (picture and sound checked) — connecting sets `cp_vlink`, and the phone's picture, sound and touch work
 - [ ] **Key blocking (swallow)** — during a session LG does not also act on voice, call or SWC track
 - [ ] **Key actions** — they do the right thing in CarPlay
   - 309 → call
   - 308 → end call
-  - 301 / 302 → previous / next track
+  - 301 / 302 → next / previous track (put right in v25)
   - 307 → Siri
 - [ ] **Microphone** — Siri understands, the other side of a call hears you and no echo
 - [ ] **The car's screen** — the car icon in CarPlay opens the map and the sound goes on
