@@ -9,6 +9,7 @@ On 2027-01-01, with an iPhone and a CarlinKit CPC200-CCPA.
 
 - **CarPlay over the cable and wireless** — picture, sound and touch.
 - **Playing music.**
+- **Music and directions together** (v31, 2027-01-02) — both are heard, and the drive log shows no sound dropped during directions.
 - **Switching to other apps and back** — the app makes way for navigation, settings, radio and so on; the DMB button brings it back.
 - **Steering wheel keys** — next/previous track and call go to CarPlay, and the stock software does not react as well. While the car's own Bluetooth is playing,
   the track keys go there.
@@ -22,9 +23,10 @@ On 2027-01-01, with an iPhone and a CarlinKit CPC200-CCPA.
 ## What is left
 Implemented, but not checked in the car yet.
 
-- [ ] **Music and directions together** (v31) — in v27 both broke up during directions, and the music stayed 0.9 s late afterwards: the two sounds went into one output in turns.
-  Now one output for each stream, and the queue is kept at its length. Checked on the PC with the arrival times recorded in the car. Before flashing, steps 1 and 2 of `pcmtest` show whether
-  the unit plays two outputs at once (the low tone must go on without breaks).
+- [ ] **Music breaks when shifting out of reverse** (v32) — up to v31 the app asked for the sound 2 or 3 times within 0.6 s on every return from reverse. The music data went on without a gap, so these requests are
+  the likely cause. Now none is sent when the sound was ours before. Checked on the PC with the launcher's messages recorded in the car. Does the log say `still ours after reverse`, and does the music go on?
+- [ ] **Sound after connecting again** (v32) — in `pcmtest`, outputs opened after two others had been closed gave no error and played nothing. Why the driver does that is not known. Now the outputs stay open when a
+  session ends. Is there sound after directions or Siri, when the dongle is taken out and put in again? Steps 2 to 6 of `pcmtest` show it too.
 - [ ] **Refresh clock of the display** (v31) — up to v27, 3 of 11 starts said `NO CLOCK` although there was one. Now it checks several times; PC test only. The log should always say
   `in step with the refresh`, about 16.1 ms.
 - [ ] **Film falls behind on busy screens** (not fixed) — in the v27 drive log pictures of 14 to 28 KB took 30 to 50 ms each to decode, up to 1.16 s behind. Try the dongle's bit rate setting with

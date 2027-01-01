@@ -59,6 +59,7 @@ to the registry nor to flash.
    The third value of the audio header is the stream number. Music and directions often have the same format: without the number they
    share one output, play in turns, and both break up. The dongle sends sound only as fast as it is played, so a queue that has grown
    does not shrink by itself. `cpaudio` leaves 5 to 15 ms out of each chunk while it is long, and adds as much when it runs low.
+   The outputs stay open when the session ends: those opened after two had been closed gave no error and no sound (seen on the unit with `pcmtest`).
 4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
    otherwise remembers it for the greeting and the next phone connection.
 5. Microphone: the dongle's audio announcements switch it (8/9 Siri, 4/5 call). 16 kHz mono (format 5) goes out in pieces of

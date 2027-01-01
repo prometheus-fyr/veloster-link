@@ -5,6 +5,8 @@
  * unit play two outputs at once? Steps 1 and 2: a low tone that never stops, and high beeps over it. If the low tone breaks up or
  * goes away while it beeps, the unit does not mix. Then the beeps alone in each format, fed in small pieces like the dongle does.
  * Tap = next step.
+ * The outputs stay open from step to step, as in the app: when they were closed after step 1, steps 2 to 6 were silent.
+ * Restart the unit afterwards: the end of the program closes them, and the sound may be gone until then.
  * Nothing on the unit is changed; phoenix is asked for source 3 every two seconds, as audiotest does.
  * Log: \MD\cplink_log.txt (cpaudio's lines too).
  */
@@ -33,7 +35,7 @@ static DWORD WINAPI player(LPVOID arg)
         if (s >= STEPS) break;
         rate = g_step[s].rate; ch = g_step[s].ch;
         if (s != was) {
-            cpaudio_close();
+            cpaudio_end();
             cplog("pcmtest: step %d: %d Hz x%d%s", s + 1, rate, ch, g_step[s].low ? ", over the low tone" : "");
             was = s; t0 = GetTickCount(); n = k = m = 0; amp = 0;
         }
@@ -57,7 +59,7 @@ static DWORD WINAPI player(LPVOID arg)
         i = (int)(t0 + n * PIECE_MS - GetTickCount());                  /* as fast as it is played, like the dongle */
         if (i > 0) Sleep(i);
     }
-    cpaudio_close();
+    cpaudio_end();
     return 0;
 }
 

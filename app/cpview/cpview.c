@@ -322,7 +322,7 @@ static void cb_plugged(int on, cp_mode_t m, void *c)
     (void)c;
     LG(L"  link: %s mode=%d\r\n", on ? L"PLUGGED" : L"UNPLUGGED", (int)m);
     if (g_cpEvt) { if (on) SetEvent(g_cpEvt); else ResetEvent(g_cpEvt); }   /* session live -> hook intercepts keys */
-    if (!on) { cpvideo_reset(); cpaudio_close(); }
+    if (!on) { cpvideo_reset(); cpaudio_end(); }
     cpgps_set(CPLINK_POSITION && on && m == CP_MODE_CARPLAY, gpsSink, NULL);
     PostMessage(g_hwnd, WM_SESSION, on, 0);       /* tone, amp and standby page belong to the window's thread */
 }
@@ -546,23 +546,39 @@ static int touch(HWND h, int action, LPARAM lp)
     return 1;
 }
 
+/* Shifting out of reverse brings SHOW, DISPLAY_ON or both within a second, and each one asked phoenix for the sound, which was
+ * ours all the time. phoenix hands every request on to the MICOM, and the music broke. So it is left alone when nothing but the
+ * camera came between. */
+#define REAR_BACK_MS 3000
+static int   g_rear = 0;        /* 1 = the sound was ours when the gear went in, and nobody else has come since; 2 = the gear is out again */
+static DWORD g_rearOff = 0;     /* when it came out */
+static void rearWatch(unsigned int cmd, int visible, int screen)        /* screen: who takes it, from the message; 0x20 camera, 0x3D none */
+{
+    if (cmd == CMD_RGEAR_ON)       g_rear = visible || (g_rear && g_wasShown);
+    else if (cmd == CMD_RGEAR_OFF) { if (g_rear) g_rear = 2; g_rearOff = GetTickCount(); }
+    else if (cmd == CMD_HIDE || cmd == CMD_SLEEP_MODE || (cmd == CMD_DISPLAY_OFF_SOUND_ON && screen != 0x20 && screen != 0x3D)) g_rear = 0;
+}
+static int stillOurs(void) { return g_rear == 1 || (g_rear == 2 && GetTickCount() - g_rearOff < REAR_BACK_MS); }
+static void takeAudio(void) { if (stillOurs()) LG(L"  audio: still ours after reverse\r\n"); else grabAudio(); }
+
 static void onKronosCmd(HWND h, unsigned int cmd)
 {
     if (g_passive) return;             /* passive: never act, only the log above */
+    rearWatch(cmd, IsWindowVisible(h), g_lastHi);
     switch (cmd) {
     case CMD_INITIALIZE:           sendToKronos(ACK_INITIALIZE_OK); break;   /* reply only; 0x08 = reset ACK */
     /* BACKGROUND AUDIO (v8): audio is NOT tied to screen visibility. Own/assert it on SHOW and keep
      * it playing across HIDE/DISPLAY_OFF/RGEAR (nav, settings, reverse) so CarPlay/AA music does not
      * stop. Do NOT re-grab while hidden -> a source that legitimately takes audio (radio/USB/phone)
      * is not fought; returning to our screen (SHOW) re-grabs. Only SLEEP/DESTROY stop the audio. */
-    case CMD_SHOW:                 screenOn(h); raiseSelf(h); grabAudio(); sendToKronos(ACK_SHOW_OK); videoStart(h); break;
+    case CMD_SHOW:                 screenOn(h); raiseSelf(h); takeAudio(); sendToKronos(ACK_SHOW_OK); videoStart(h); break;
     case CMD_HIDE:                 g_wasShown = 0; screenOff(h); sendToKronos(ACK_HIDE_OK); break;          /* keep audio playing */
-    case CMD_DISPLAY_ON_SOUND_ON:  screenOn(h); grabAudio(); sendToKronos(ACK_DISPLAY_ON_OK); videoStart(h); break;
+    case CMD_DISPLAY_ON_SOUND_ON:  screenOn(h); takeAudio(); sendToKronos(ACK_DISPLAY_ON_OK); videoStart(h); break;
     case CMD_DISPLAY_OFF_SOUND_ON: screenOff(h); sendToKronos(ACK_DISPLAY_OFF_OK); break;                   /* keep audio playing */
     case CMD_NOTICE_ON:            g_noticeAt = GetTickCount() | 1; if (IsWindowVisible(h)) raiseSelf(h); break;
     case CMD_NOTICE_OFF:           g_noticeAt = 0; if (IsWindowVisible(h)) raiseSelf(h); break;
     case CMD_RGEAR_ON:             if (IsWindowVisible(h)) g_wasShown = 1; screenOff(h); break;             /* remember foreground state; keep audio */
-    case CMD_RGEAR_OFF:            if (g_wasShown) { g_wasShown = 0; screenOn(h); raiseSelf(h); grabAudio(); videoStart(h); } break;  /* restore ONLY if we owned the screen before reverse */
+    case CMD_RGEAR_OFF:            if (g_wasShown) { g_wasShown = 0; screenOn(h); raiseSelf(h); takeAudio(); videoStart(h); } break;  /* restore ONLY if we owned the screen before reverse */
     case CMD_SLEEP_MODE:           screenOff(h); sendToKronos(ACK_SLEEP_MODE_CONFIRM); break;
     case CMD_SELF_DESTROY:         PostQuitMessage(0); break;
     default:                       break;
@@ -790,7 +806,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     g_t0 = GetTickCount();
     readSlotConfig();
     GetLocalTime(&st);
-    LG(L"\r\n======== cpview v31 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
+    LG(L"\r\n======== cpview v32 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
        g_passive ? L"DEV/PASSIVE(no kronos)" : L"CITIZEN(auto-arm, kill-file first)", g_slotName, g_slotIdx);
 

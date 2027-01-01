@@ -38,6 +38,8 @@ route our audio.
 - The source **does not auto‑select and does not persist**: it must be re‑asserted **every time** the
   app comes to the foreground, and periodically while foreground. On this unit the tone was audible at
   a few source indices; the USB‑media index is the one we use.
+- The return from reverse gear is the exception: when the sound was ours before, it is not asked for again. phoenix passes a request on to the
+  MICOM even for the same source, and that seems to break the music.
 
 ## 3. Video
 - The unit's DirectShow graph with the **Alchemy** HW decoder + renderer serves stock playback (MP4), but it does not

@@ -9,9 +9,9 @@
 #define CPAUDIO_H
 #include <windows.h>
 
-/* feed one PCM chunk; opens/reopens waveOut as needed. rate e.g. 44100/48000/16000, ch 1/2, bits 16.
+/* feed one PCM chunk; opens waveOut as needed. rate e.g. 44100/48000/16000, ch 1/2, bits 16.
  * stream: the number the dongle gives it, 1 = music, Siri, calls; 2 = directions. */
 void cpaudio_feed(const void *pcm, int len, int rate, int ch, int bits, int stream);
-void cpaudio_close(void);
+void cpaudio_end(void);         /* the session is over. The outputs stay open, see cpaudio.c */
 
 #endif /* CPAUDIO_H */

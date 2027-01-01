@@ -15,6 +15,9 @@
  * For the same reason a queue that has grown (Wi-Fi stood still, then everything came at once) never gets shorter by itself.
  * So while it stays long, a few milliseconds are cut out of each chunk, where the sound fits together best. The other way round,
  * the unit plays a little faster than the phone sends (about 0.3 ms a second): a few milliseconds are played twice now and then.
+ *
+ * Outputs stay open, also between sessions. Seen on the unit: after two open outputs had been closed, every output opened later
+ * took the sound without an error and played none of it.
  */
 #include "cpaudio.h"
 #include "cplog.h"
@@ -29,11 +32,12 @@
 #define LONG_FOR         2000
 #define SHORT_MS         50      /* this much under the reserve within LONG_FOR: lengthen one chunk */
 #define FIT_MS           15      /* cut out or added at most */
-#define NSINK 4
+#define NSINK 8                  /* more than the formats the dongle uses, so that none has to be closed for another */
+#define BUFSZ 12288              /* a multiple of every frame size; the dongle's chunks have 11520 bytes */
 
 typedef struct {
     HWAVEOUT wo;
-    int      rate, ch, bits, stream, bufsz, slot, next;          /* slot = bufsz and room to lengthen */
+    int      rate, ch, bits, stream, slot, next;                 /* slot = BUFSZ and room to lengthen */
     int      low, fit;              /* the shortest queue since lowAt, in ms; 1 = being shortened, -1 = lengthen the next chunk */
     DWORD    used, lowAt;
     WAVEHDR  hdr[NBUF];
@@ -91,7 +95,8 @@ static void closeSink(sink_t *s)
     memset(s, 0, sizeof(*s));
 }
 
-void cpaudio_close(void) { int i; report(); g_st.lines = 0; for (i = 0; i < NSINK; i++) closeSink(&g_s[i]); }
+/* the session is over: what waits is played, the outputs stay open */
+void cpaudio_end(void) { report(); g_st.lines = 0; }
 
 static sink_t *oldest(int openOnly)
 {
@@ -106,17 +111,13 @@ static sink_t *oldest(int openOnly)
 /* may the stream take this output away, when the driver has no more? Its own from another format always; directions go first */
 static int mayTake(const sink_t *v, int stream) { return v->stream == stream || stream == 2 || GetTickCount() - v->used > 500; }
 
-static sink_t *sinkFor(int rate, int ch, int bits, int stream, int chunk)
+static sink_t *sinkFor(int rate, int ch, int bits, int stream)
 {
     static DWORD failAt; static int failRate, failStream;
     WAVEFORMATEX wf; int i; sink_t *s, *v; MMRESULT mr; DWORD vol = 0;
     for (i = 0; i < NSINK; i++) {
         s = &g_s[i];
-        if (s->wo && s->rate == rate && s->ch == ch && s->bits == bits && s->stream == stream) {
-            if (chunk <= s->bufsz) return s;
-            closeSink(s);                       /* bigger chunks than ever before: once more with room */
-            break;
-        }
+        if (s->wo && s->rate == rate && s->ch == ch && s->bits == bits && s->stream == stream) return s;
     }
     if (failRate == rate && failStream == stream && GetTickCount() - failAt < 2000) return NULL;    /* do not hammer a refusing driver */
     s = oldest(0);
@@ -137,8 +138,7 @@ static sink_t *sinkFor(int rate, int ch, int bits, int stream, int chunk)
     mr = waveOutGetVolume(s->wo, &vol);
     cplog("cpaudio: %u devices, volume %08X (mr=%u)", (unsigned)waveOutGetNumDevs(), (unsigned)vol, (unsigned)mr);
     s->rate = rate; s->ch = ch; s->bits = bits; s->stream = stream;
-    s->bufsz = chunk > 12288 ? chunk : 12288;
-    s->slot = s->bufsz + (rate * FIT_MS / 1000 + 1) * ch * bits / 8 + 3 & ~3;
+    s->slot = BUFSZ + (rate * FIT_MS / 1000 + 1) * ch * bits / 8 + 3 & ~3;
     s->mem = (unsigned char *)LocalAlloc(LPTR, NBUF * s->slot);
     if (!s->mem) { closeSink(s); return NULL; }
     return s;
@@ -203,15 +203,16 @@ void cpaudio_feed(const void *pcm, int len, int rate, int ch, int bits, int stre
 {
     sink_t *s; int left, ms, n, reserve = rate > 24000 ? RESERVE_MS : RESERVE_VOICE_MS;
     if (len <= 0 || !pcm) return;
+    for (; len > BUFSZ; pcm = (const char *)pcm + BUFSZ, len -= BUFSZ) cpaudio_feed(pcm, BUFSZ, rate, ch, bits, stream);
     if (bits <= 0) bits = 16;
     count((const unsigned char *)pcm, len, bits);
-    s = sinkFor(rate, ch, bits, stream, len);
+    s = sinkFor(rate, ch, bits, stream);
     if (!s) return;
     s->used = GetTickCount();
     ms = rate * ch * bits / 8 / 1000;                       /* bytes in a millisecond */
     if ((left = waiting(s)) == 0) {
         g_st.dry++;
-        for (left = ms * reserve & ~3; left > 0; left -= n) { n = left < s->bufsz ? left : s->bufsz; if (!put(s, NULL, n)) break; }
+        for (left = ms * reserve & ~3; left > 0; left -= n) { n = left < BUFSZ ? left : BUFSZ; if (!put(s, NULL, n)) break; }
         s->fit = 0; s->low = reserve; s->lowAt = s->used;
     } else if (left > ms * MOST_MS) { g_st.dropped++; return; }
     else watch(s, left / ms, reserve);
