@@ -13,7 +13,7 @@ The layer that talks to the CarlinKit CPC200-CCPA dongle. It is compiled into cp
     │   16-byte header (magic 0x55AA55AA | len | type | ~type) + payload, same for CarPlay and AA
   cpview   (in the slot app)
         on_video -> cpvideo : queue -> decode thread -> cpdec.dll (software decoder) -> RGB565 -> BitBlt
-        on_audio -> cpaudio : waveOut, one output per format (music and directions together) + phoenix source grab
+        on_audio -> cpaudio : waveOut, one output for each stream (1 music, Siri, calls; 2 directions) and format + phoenix source grab
         on_plugged          : standby <-> projection, key interception signal (cp_vlink)
         hard keys (ISV hook) -> cplink_send_command,  touch -> cplink_send_touch
 ```
@@ -56,6 +56,9 @@ to the registry nor to flash.
    This follows published analysis; not yet tried with the real dongle.
 3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
    messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
+   The third value of the audio header is the stream number. Music and directions often have the same format: without the number they
+   share one output, play in turns, and both break up. The dongle sends sound only as fast as it is played, so a queue that has grown
+   does not shrink by itself. `cpaudio` leaves 5 to 15 ms out of each chunk while it is long, and adds as much when it runs low.
 4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
    otherwise remembers it for the greeting and the next phone connection.
 5. Microphone: the dongle's audio announcements switch it (8/9 Siri, 4/5 call). 16 kHz mono (format 5) goes out in pieces of

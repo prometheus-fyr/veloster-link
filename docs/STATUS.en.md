@@ -158,6 +158,15 @@ been checked yet.
 - [x] **Screen change** — from the connection page to CarPlay, and to other apps of the unit and back.
 - [x] **Cable and wireless** — both work. Wireless had failed because of an old CarPlay entry on the iPhone ([CPLINK](CPLINK.en.md)).
 - [x] **Sound test `pcmtest`** — all four steps heard (2027-01-01). Sessions have sound too; before, the phone's sound output was set elsewhere.
+- [ ] **Refresh clock of the display** (v31) — in the logs up to v27, 3 of 11 starts said `NO CLOCK` although there was one: a single delay during the
+  check was enough to give up. Now it checks several times and leaves delayed refreshes out of the measurement. PC test only. The log should
+  always say `in step with the refresh`, about 16.1 ms.
+- [ ] **Film falls behind on busy screens** — in the v27 drive log pictures of 14 to 28 KB took 30 to 50 ms each to decode, up to 1.16 s behind. Try the
+  dongle's bit rate setting with `tools/donglepc` first.
+- [ ] **Music and directions break each other up, music lags** — in v27 and v28. Both went into one output in turns, and the queue filled to
+  0.9 s and never shrank. Now one output for each stream, and the queue is kept at its length. Checked on the PC with the arrival times
+  recorded in the car, not on the unit yet. Before flashing, `pcmtest` (steps 1 and 2) shows whether the unit plays two outputs at once:
+  the low tone must go on without breaks.
 - [x] **Raw capture** (v24) — stored on the unit and moved to the stick.
 - [x] **Sound breaking up** — solved in v26 (heard on the unit, 2027-01-01).
 - [ ] **v28** — keeps looking for the phone, first picture sooner, the "Use a cable" button. Only checked with a fake dongle on the PC. How the real one takes the

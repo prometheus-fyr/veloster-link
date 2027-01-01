@@ -13,7 +13,7 @@ CarlinKit CPC200-CCPA 동글과 이야기하는 계층. cpview에 컴파일되�
     │   16바이트 헤더(magic 0x55AA55AA | len | type | ~type) + 페이로드. CarPlay/AA 공용
   cpview   (슬롯 앱에 통합)
         on_video -> cpvideo : 큐 -> 디코드 스레드 -> cpdec.dll(SW 디코더) -> RGB565 -> BitBlt
-        on_audio -> cpaudio : waveOut, 포맷마다 출력 하나(음악과 길안내 동시) + phoenix 소스 확보
+        on_audio -> cpaudio : waveOut, 스트림(1 음악·Siri·통화, 2 길안내)과 포맷마다 출력 하나 + phoenix 소스 확보
         on_plugged          : 대기화면 <-> 투사 전환, 키 가로채기 신호(cp_vlink)
         on_mic              : Siri·통화 때 cpmic(유닛 마이크) -> cplink_send_mic
         on_host_ui          : 차 아이콘 -> 런처에 지도 키
@@ -55,6 +55,8 @@ CarlinKit CPC200-CCPA 동글과 이야기하는 계층. cpview에 컴파일되�
    아직 확인하지 못함.
 3. 링크 스레드가 `cplink_pump()` 반복. 헤더가 깨지면 한 바이트씩 밀며 다시 맞추고, 너무 큰 메시지는 읽어서 버린다.
    한 바이트짜리 오디오 알림과 볼륨 메시지는 PCM으로 재생하지 않는다.
+   오디오 헤더의 세 번째 값이 스트림 번호다. 음악과 길안내는 포맷이 같을 때가 많아서, 번호로 나누지 않으면 한 출력에서 번갈아 나와 둘 다 끊긴다.
+   동글은 재생되는 속도로만 소리를 보내므로 한번 길어진 대기열은 저절로 줄지 않는다. `cpaudio`가 길면 조각마다 5~15ms를 덜어내고, 모자라면 그만큼 늘린다.
 4. 주간/야간: 키 후크가 밤낮을 정해 cpview에 알리면 `cplink_set_night()`가 세션 중에는 16(야간)/17(주간)을 보내고, 세션이
    없으면 기억해 뒀다가 인사말과 폰 연결 때 보낸다.
 5. 마이크: 동글의 오디오 알림으로 켜고 끈다(8/9 Siri, 4/5 통화). 16kHz 모노(형식 5)를 40ms씩 보내고, 안드로이드 오토 통화처럼

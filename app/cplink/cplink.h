@@ -110,7 +110,7 @@ typedef enum { CP_ST_READY = 0, CP_ST_SEARCHING, CP_ST_NOT_FOUND, CP_ST_FAILED, 
 
 typedef struct {
     void (*on_video)(const unsigned char *h264, int len, void *ctx);
-    void (*on_audio)(const unsigned char *pcm, int len, int rate, int ch, void *ctx);
+    void (*on_audio)(const unsigned char *pcm, int len, int rate, int ch, int stream, void *ctx);    /* stream: 1 = music, Siri, calls; 2 = directions */
     void (*on_plugged)(int connected, cp_mode_t mode, void *ctx);
     void (*on_prepare)(void *ctx);               /* the picture comes in a moment (phase 7) */
     void (*on_mic)(int rate, void *ctx);         /* the phone listens: 16000 or 8000 Hz; 0 = no longer */

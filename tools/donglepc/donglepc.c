@@ -143,7 +143,7 @@ static void onVideo(const unsigned char *d, int n, void *c)
     if (g_video && n <= g_room) { fwrite(d, 1, n, g_video); g_room -= n; }
     if (!g_pics++) cplog("*** PICTURE ***%s", g_lk.wireless ? "  over Wi-Fi" : "  over the cable");
 }
-static void onAudio(const unsigned char *d, int n, int r, int ch, void *c) { (void)d; (void)n; (void)r; (void)ch; (void)c; }
+static void onAudio(const unsigned char *d, int n, int r, int ch, int s, void *c) { (void)d; (void)n; (void)r; (void)ch; (void)s; (void)c; }
 static void onPlugged(int on, cp_mode_t m, void *c) { (void)m; (void)c; if (!on) { cplog("session over, %d pictures", g_pics); g_pics = 0; } }
 
 static void press(int k)

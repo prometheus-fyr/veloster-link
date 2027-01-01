@@ -64,7 +64,7 @@ that market does not use (a satellite-radio slot, say) instead, and re-derive it
 | [`tools/audiotest/`](tools/audiotest) | Test probe: audio-source finder (switch the active source + play a tone to find which source routes our PCM to the amp). |
 | [`tools/donglepc/`](tools/donglepc) | For the PC: tests the dongle on Windows with the app's own link code. |
 | [`tools/cpcap/`](tools/cpcap) | For the PC: reads the raw capture the app leaves, line by line, and takes out the pictures, the sound and the dongle's log. |
-| [`tools/pcmtest/`](tools/pcmtest) | Test probe: beeps in each format through the app's own sound output (`cpaudio`), without the dongle. |
+| [`tools/pcmtest/`](tools/pcmtest) | Test probe: beeps in each format through the app's own sound output (`cpaudio`), without the dongle; also two sounds at once. |
 | [`tools/mictest/`](tools/mictest) | Test probe: records from the unit's microphone, without the dongle. |
 | [`tools/usbprobe/`](tools/usbprobe) | Test probe: read-only dump of the USB stack / DirectShow caps / running processes. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | Test probe: shows the car position the unit hands to its navigation, read-only. |

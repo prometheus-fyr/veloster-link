@@ -61,7 +61,7 @@ v28에서 바꾼 것(더 빠른 연결, 유선 연결 버튼, 다시 켠 차량 
 | [`tools/audiotest/`](tools/audiotest) | 테스트 프로브. 활성 소스를 바꿔가며 톤을 재생해, 우리 PCM이 앰프로 가는 소스를 찾습니다. |
 | [`tools/donglepc/`](tools/donglepc) | PC용. 앱의 연결 코드로 동글을 Windows PC에서 시험합니다. |
 | [`tools/cpcap/`](tools/cpcap) | PC용. 앱이 남긴 원본 캡처를 읽어 시간순으로 보여 주고 그림·소리·동글 로그를 꺼냅니다. |
-| [`tools/pcmtest/`](tools/pcmtest) | 테스트 프로브. 동글 없이 앱의 소리 출력(`cpaudio`)으로 형식별 삐 소리를 냅니다. |
+| [`tools/pcmtest/`](tools/pcmtest) | 테스트 프로브. 동글 없이 앱의 소리 출력(`cpaudio`)으로 형식별 삐 소리를 내고, 두 소리가 함께 나오는지 봅니다. |
 | [`tools/mictest/`](tools/mictest) | 테스트 프로브. 유닛 마이크 녹음을 동글 없이 확인합니다. |
 | [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브. USB 스택과 DirectShow, 실행 프로세스를 읽기 전용으로 덤프합니다. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | 테스트 프로브. 유닛이 내비게이션에 주는 차량 위치를 읽기 전용으로 보여 줍니다. |

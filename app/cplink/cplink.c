@@ -413,7 +413,7 @@ static void audio(cplink_t *lk, unsigned char *p, int len)
     if (n == 4) return;                                                                   /* volume ramp, no samples */
     f = get32(p);
     if (f < 1 || f > 7) { cplog("cplink: unknown audio format %u", (unsigned)f); return; }
-    if (lk->cb.on_audio) lk->cb.on_audio(p + CP_AUDIO_SUBHDR, n, fmt[f].rate, fmt[f].ch, lk->cb.ctx);
+    if (lk->cb.on_audio) lk->cb.on_audio(p + CP_AUDIO_SUBHDR, n, fmt[f].rate, fmt[f].ch, (int)get32(p + 8), lk->cb.ctx);
 }
 
 /* printable ASCII only: what the page can draw */
