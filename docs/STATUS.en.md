@@ -22,6 +22,16 @@ On 2027-01-01, with an iPhone and a CarlinKit CPC200-CCPA.
 ## What is left
 Implemented, but not checked in the car yet.
 
+- [ ] **Music and directions together** (v31) — in v27 both broke up during directions, and the music stayed 0.9 s late afterwards: the two sounds went into one output in turns.
+  Now one output for each stream, and the queue is kept at its length. Checked on the PC with the arrival times recorded in the car. Before flashing, steps 1 and 2 of `pcmtest` show whether
+  the unit plays two outputs at once (the low tone must go on without breaks).
+- [ ] **Refresh clock of the display** (v31) — up to v27, 3 of 11 starts said `NO CLOCK` although there was one. Now it checks several times; PC test only. The log should always say
+  `in step with the refresh`, about 16.1 ms.
+- [ ] **Film falls behind on busy screens** (not fixed) — in the v27 drive log pictures of 14 to 28 KB took 30 to 50 ms each to decode, up to 1.16 s behind. Try the dongle's bit rate setting with
+  `tools/donglepc` first.
+- [ ] **Android Auto** — not tested with a real phone. `cpdec.dll` reads Baseline (CAVLC), `/etc/android_work_mode` is sent, and with Android key pictures, which make the phone set up its screen
+  anew, are asked for only when there is no other way. On the PC: Baseline clips match ffmpeg bit for bit, the MIPS DLL in an emulator gives the same checksums, and the tests with a made-up dongle
+  pass. Next: `tools/donglepc` on the PC with an Android 11+ phone and the dongle.
 - [ ] **Calls and Siri** — recording with the unit's microphone is checked. Whether the other side hears you without echo, and whether the voice key on the steering wheel starts Siri and Siri understands, is not.
 - [ ] **The car's position** — the unit's dead-reckoning (DR) position goes to the phone every second. Does the map follow where the phone has poor GPS (underground, tunnels)?
 - [ ] **The "Use a cable" button** — changes to the cable while a wireless connection is being made. How the real dongle takes it is not known.
@@ -31,8 +41,6 @@ Implemented, but not checked in the car yet.
 - [ ] **USB hub** — dongle and USB stick together. The stock USB stack has a hub driver.
 
 ## What does not work
-- **Android Auto** — not tested, and not expected to work yet. Its video is Baseline (CAVLC), which `cpdec.dll` cannot read, and the dongle is not told to accept Android
-  phones. The unit's hardware decoder does Baseline, so it may work that way (`cppush`).
 - **60 fps** — the processor is too slow, see the measurements. The app asks for 30.
 - **CarPlay through the hardware decoder** — it does not support High profile with the 8×8 transform, hence the software decoder.
 - **Climate** — CarPlay supports it, but the dongle has no place for it ([VEHICLE-DATA](VEHICLE-DATA.en.md)).

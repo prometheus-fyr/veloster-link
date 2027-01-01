@@ -1,8 +1,10 @@
 /*
  * pcmtest.exe - is the app's own sound output (app/cplink/cpaudio.c) heard, without the dongle? Run it from the USB stick.
  *
- * audiotest found the amplifier source with PlaySound at 22050 Hz mono. A CarPlay session plays 44100 Hz stereo through
- * waveOut. This plays the same beeps in each format, fed in small pieces like the dongle does. Tap = next step.
+ * A CarPlay session sends music (stream 1) and directions (stream 2) at the same time, both often 48000 Hz stereo. Does the
+ * unit play two outputs at once? Steps 1 and 2: a low tone that never stops, and high beeps over it. If the low tone breaks up or
+ * goes away while it beeps, the unit does not mix. Then the beeps alone in each format, fed in small pieces like the dongle does.
+ * Tap = next step.
  * Nothing on the unit is changed; phoenix is asked for source 3 every two seconds, as audiotest does.
  * Log: \MD\cplink_log.txt (cpaudio's lines too).
  */
@@ -14,15 +16,17 @@
 #define PNX_WP   0x00020602
 #define PIECE_MS 40
 
-static const struct { int rate, ch; const WCHAR *name; } g_step[] = {
-    { 22050, 1, L"1 of 4: 22050 mono" }, { 44100, 2, L"2 of 4: 44100 stereo (music)" },
-    { 48000, 2, L"3 of 4: 48000 stereo" }, { 16000, 1, L"4 of 4: 16000 mono (Siri)" } };
+static const struct { int low, rate, ch; const WCHAR *name, *ask; } g_step[] = {      /* low: also the low tone, 48000 Hz stereo */
+    { 1, 48000, 2, L"1 of 6: low tone + beeps (music + directions)", L"Does the low tone go on, without breaks, while it beeps?" },
+    { 1, 16000, 1, L"2 of 6: low tone + 16000 mono beeps", L"Does the low tone go on, without breaks, while it beeps?" },
+    { 0, 22050, 1, L"3 of 6: 22050 mono", L"Do you hear beeps?" }, { 0, 44100, 2, L"4 of 6: 44100 stereo", L"Do you hear beeps?" },
+    { 0, 48000, 2, L"5 of 6: 48000 stereo", L"Do you hear beeps?" }, { 0, 16000, 1, L"6 of 6: 16000 mono (Siri)", L"Do you hear beeps?" } };
 #define STEPS (int)(sizeof(g_step) / sizeof(g_step[0]))
 static volatile LONG g_now, g_quit;
 
 static DWORD WINAPI player(LPVOID arg)
 {
-    static short b[48000 * PIECE_MS / 1000 * 2]; int was = -1, n = 0, i, c, k = 0; DWORD t0 = 0, amp = 0;
+    static short b[48000 * PIECE_MS / 1000 * 2], a[48000 * PIECE_MS / 1000 * 2]; int was = -1, n = 0, i, c, k = 0, m = 0; DWORD t0 = 0, amp = 0;
     (void)arg;
     while (!g_quit) {
         int s = g_now, rate, ch, len;
@@ -30,8 +34,8 @@ static DWORD WINAPI player(LPVOID arg)
         rate = g_step[s].rate; ch = g_step[s].ch;
         if (s != was) {
             cpaudio_close();
-            cplog("pcmtest: step %d: %d Hz x%d", s + 1, rate, ch);
-            was = s; t0 = GetTickCount(); n = k = 0; amp = 0;
+            cplog("pcmtest: step %d: %d Hz x%d%s", s + 1, rate, ch, g_step[s].low ? ", over the low tone" : "");
+            was = s; t0 = GetTickCount(); n = k = m = 0; amp = 0;
         }
         if (GetTickCount() - amp >= 2000 || !amp) {
             HWND p = FindWindow(NULL, L"Phoenix");
@@ -44,9 +48,13 @@ static DWORD WINAPI player(LPVOID arg)
             for (c = 0; c < ch; c++) b[i * ch + c] = v;
             if (k >= rate * 2) k -= rate * 2;       /* no overflow in k * 1470 */
         }
-        cpaudio_feed(b, len * ch * 2, rate, ch, 16);
+        if (g_step[s].low) {                        /* 200 Hz triangle, 240 frames a turn */
+            for (i = 0; i < 48 * PIECE_MS; i++, m = (m + 1) % 240) a[i * 2] = a[i * 2 + 1] = (short)((m < 120 ? m : 240 - m) * 150 - 9000);
+            cpaudio_feed(a, sizeof(a), 48000, 2, 16, 1);
+        }
+        cpaudio_feed(b, len * ch * 2, rate, ch, 16, g_step[s].low ? 2 : 1);
         n++;
-        i = (int)(t0 + n * PIECE_MS - GetTickCount()) - 120;            /* 120 ms ahead */
+        i = (int)(t0 + n * PIECE_MS - GetTickCount());                  /* as fast as it is played, like the dongle */
         if (i > 0) Sleep(i);
     }
     cpaudio_close();
@@ -63,7 +71,9 @@ static LRESULT CALLBACK WP(HWND h, UINT m, WPARAM wp, LPARAM lp)
         r.top = r.bottom / 3;
         DrawText(dc, g_now < STEPS ? g_step[g_now].name : L"done", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
         r.top += 60;
-        DrawText(dc, L"Do you hear beeps? Remember it, then tap for the next step", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
+        DrawText(dc, g_now < STEPS ? g_step[g_now].ask : L"", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
+        r.top += 60;
+        DrawText(dc, L"Remember it, then tap for the next step", -1, &r, DT_CENTER | DT_TOP | DT_SINGLELINE);
         EndPaint(h, &ps);
         return 0;
     case WM_LBUTTONDOWN:

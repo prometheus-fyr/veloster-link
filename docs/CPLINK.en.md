@@ -13,7 +13,7 @@ The layer that talks to the CarlinKit CPC200-CCPA dongle. It is compiled into cp
     │   16-byte header (magic 0x55AA55AA | len | type | ~type) + payload, same for CarPlay and AA
   cpview   (in the slot app)
         on_video -> cpvideo : queue -> decode thread -> cpdec.dll (software decoder) -> RGB565 -> BitBlt
-        on_audio -> cpaudio : waveOut, one output per format (music and directions together) + phoenix source grab
+        on_audio -> cpaudio : waveOut, one output for each stream (1 music, Siri, calls; 2 directions) and format + phoenix source grab
         on_plugged          : standby <-> projection, key interception signal (cp_vlink)
         hard keys (ISV hook) -> cplink_send_command,  touch -> cplink_send_touch
 ```
@@ -40,7 +40,8 @@ to the registry nor to flash.
   and it talks to the real dongle.
 
 ## Flow
-1. `cplink_open()` starts the heartbeat thread (2 s) and sends 11 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
+1. `cplink_open()` starts the heartbeat thread (2 s) and sends 12 greeting messages about 5 ms apart: `/tmp/screen_dpi`,
+   `/etc/android_work_mode` (Android phones are only accepted while it is 1; the dongle sets it back when a phone leaves, so it is sent again then),
    `CP_OPEN`, night / hand-drive / charge mode, box name, box settings JSON (with the time), Wi-Fi on, 5 GHz, microphone,
    and the dongle's own audio off.
 2. After 0.5 s it asks to connect to the known phone, and keeps asking: 1 s after "not found", every 8 s without an answer, every 15 s after three minutes. Never
@@ -55,6 +56,9 @@ to the registry nor to flash.
    This follows published analysis; not yet tried with the real dongle.
 3. The link thread repeats `cplink_pump()`. After a damaged header it slides on byte by byte until it is back in step;
    messages that are too big are read and dropped. One-byte audio announcements and volume messages are not played as PCM.
+   The third value of the audio header is the stream number. Music and directions often have the same format: without the number they
+   share one output, play in turns, and both break up. The dongle sends sound only as fast as it is played, so a queue that has grown
+   does not shrink by itself. `cpaudio` leaves 5 to 15 ms out of each chunk while it is long, and adds as much when it runs low.
 4. Day/night: the key hook decides and tells cpview; `cplink_set_night()` sends 16 (night) / 17 (day) during a session and
    otherwise remembers it for the greeting and the next phone connection.
 5. Microphone: the dongle's audio announcements switch it (8/9 Siri, 4/5 call). 16 kHz mono (format 5) goes out in pieces of
@@ -70,7 +74,7 @@ to the registry nor to flash.
 ## Video
 The unit's hardware decoder does not decode High profile with the 8×8 transform, which is what a CarPlay dongle sends
 (checked on the unit). Its driver takes Baseline (66) and Main (77) only and reports anything else as "not supported by
-MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
+MAE2". The dongle has no setting for the profile (only size, fps and bit rate). So `cpdec.dll` does the decoding. `app/cpdec/h264_cavlc.h` reads the Baseline (CAVLC) of Android Auto. [BUILD](BUILD.en.md) says how to make it and get it onto the unit.
 - **Normally the chip draws**. It converts the picture into a buffer that is not visible, and a layer of the display changes
   over to it as a whole at a refresh. The aim is the refresh 20 ms after the picture came, and pictures at 30 fps are kept evenly at two
   refreshes each. See [Drawing with the chip](#drawing-with-the-chip-ite-and-a-layer-of-the-display) below. Without the chip, or while the

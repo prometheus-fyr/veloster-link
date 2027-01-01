@@ -22,7 +22,7 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | 무선 CarPlay | 됨 |
 | 음악 재생 | 됨 |
 | 유닛의 다른 앱으로 갔다가 돌아오기 | 됨 |
-| Android Auto | **시험하지 않음.** 지금은 안 될 것으로 봅니다. 영상 방식이 달라 우리 디코더가 풀지 못하고, 동글에 Android 설정도 보내지 않습니다. |
+| Android Auto | **폰으로 시험하지 않음.** 필요한 영상 디코더와 동글 설정은 넣었지만 PC 시험만 했습니다. |
 
 통화, Siri, 차량 위치 등 구현은 했지만 차에서 아직 확인하지 않은 것은 [`docs/STATUS.md`](docs/STATUS.md)에 있습니다.
 
@@ -60,7 +60,7 @@ CarPlay와 Android Auto를 쓰려는 프로젝트입니다. 라즈베리파이�
 | [`tools/audiotest/`](tools/audiotest) | 테스트 프로브. 활성 소스를 바꿔가며 톤을 재생해, 우리 PCM이 앰프로 가는 소스를 찾습니다. |
 | [`tools/donglepc/`](tools/donglepc) | PC용. 앱의 연결 코드로 동글을 Windows PC에서 시험합니다. |
 | [`tools/cpcap/`](tools/cpcap) | PC용. 앱이 남긴 원본 캡처를 읽어 시간순으로 보여 주고 그림·소리·동글 로그를 꺼냅니다. |
-| [`tools/pcmtest/`](tools/pcmtest) | 테스트 프로브. 동글 없이 앱의 소리 출력(`cpaudio`)으로 형식별 삐 소리를 냅니다. |
+| [`tools/pcmtest/`](tools/pcmtest) | 테스트 프로브. 동글 없이 앱의 소리 출력(`cpaudio`)으로 형식별 삐 소리를 내고, 두 소리가 함께 나오는지 봅니다. |
 | [`tools/mictest/`](tools/mictest) | 테스트 프로브. 유닛 마이크 녹음을 동글 없이 확인합니다. |
 | [`tools/usbprobe/`](tools/usbprobe) | 테스트 프로브. USB 스택과 DirectShow, 실행 프로세스를 읽기 전용으로 덤프합니다. |
 | [`tools/gpsprobe/`](tools/gpsprobe) | 테스트 프로브. 유닛이 내비게이션에 주는 차량 위치를 읽기 전용으로 보여 줍니다. |
@@ -130,3 +130,6 @@ Copyright (C) 2026 Prometheus
   - 참고한 내용(코드는 새로 썼습니다): CPC200-CCPA의 연결 순서와 타이밍, 하트비트, 오디오 알림과 포맷 번호,
     키프레임 요청, x264 테스트 클립 설정, USB 스택에 드라이버를 붙여야 한다는
     점과 레지스트리 없이 실행 중에 올릴 수 있다는 점(드라이버 자체는 새로 만들었습니다).
+- [mib1-high-carplay-androidauto](https://github.com/Gadzhovski/mib1-high-carplay-androidauto) (GPL-3.0),
+  [FastCarPlay](https://github.com/niellun/FastCarPlay) (GPL-3.0), [carlink](https://github.com/lvalen91/carlink) — 동글이 Android 폰을
+  받게 하는 설정(`android_work_mode`)과 보내는 시점을 참고했습니다(코드는 새로 썼습니다). 감사합니다.

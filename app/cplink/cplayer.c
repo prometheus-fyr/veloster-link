@@ -85,6 +85,33 @@ static int ticks(win_t *c, DWORD phys)
     return turns >= 2;
 }
 
+/* Is there a clock, and how often is there a refresh? Asked while the phone connects and everything else runs too: this thread may
+ * stand still for some refreshes at any moment. So one miss says nothing, and refreshes that took too long do not count. */
+#define TURNS 30
+static int findClock(win_t *c, DWORD *known)
+{
+    DWORD took[TURNS], e, sum = 0; int i, j, n = 0, bad = 0, good = 0, need = *known ? 1 : TURNS;
+    for (i = 0; !ticks(c, g_slot[0].mem.phys); ) if (++i == 5) return 0;
+    g_works = 1; g_edge = cpite_us(); g_period = 1000;
+    swap(g_slot[0].mem.phys); settle();
+    if (*known) g_period = *known;
+    while (n < need) {
+        e = g_edge; swap(g_slot[n & 1].mem.phys);
+        if (!settle()) { if (++bad == 8) return 0; continue; }
+        e = g_edge - e;
+        for (j = n++; j > 0 && took[j - 1] > e; j--) took[j] = took[j - 1];         /* in order of length */
+        took[j] = e;
+    }
+    if (!*known) {
+        e = took[TURNS / 2];
+        if (e <= 8000 || e >= 25000) return 0;
+        for (i = 0; i < TURNS; i++) if (took[i] > e - e / 4 && took[i] < e + e / 4) { sum += took[i]; good++; }
+        *known = g_period = sum / good;
+    }
+    if (bad || (good && good < TURNS)) cplog("cplayer: %d turns missed, %d too long", bad, good ? TURNS - good : 0);
+    return 1;
+}
+
 static int config(const WCHAR *layer, const WCHAR *value, DWORD *out)
 {
     HKEY k; WCHAR p[100]; DWORD n = 4, t; int ok;
@@ -156,7 +183,7 @@ static DWORD WINAPI present(LPVOID arg)
 
 int cplayer_open(int w, int h)
 {
-    static DWORD known; win_t c, r; DWORD idx = 0, pri = 0, pipe = 0, t; int i, n;
+    static DWORD known; win_t c, r; DWORD idx = 0, pri = 0, pipe = 0; int i, n;
     if (g_open) return 1;
     if (!config(L"MAE", L"Index", &idx) || idx < 1 || idx > 3) { cplog("cplayer: no layer for films in the registry (%u)", (unsigned)idx); return 0; }
     config(L"MAE", L"Priority", &pri); config(L"MAE", L"Pipe", &pipe);
@@ -181,17 +208,12 @@ int cplayer_open(int w, int h)
         cplayer_close();
         return 0;
     }
-    /* is there a clock, and how often is there a refresh? All black, and only where the key colour is */
+    /* all black, and only where the key colour is */
     esc(ESC_SHOW, 4, &idx, 0, NULL);
-    g_works = ticks(&c, g_slot[0].mem.phys); g_edge = cpite_us(); g_period = 1000;
-    if (g_works) { swap(g_slot[0].mem.phys); g_works = settle(); }
-    t = cpite_us();
-    if (known) g_period = known;
-    for (i = 0; i < 30 && g_works && !known; i++) { swap(g_slot[i & 1].mem.phys); g_works = settle(); }
-    t = (cpite_us() - t) / 30;
-    if (known) ;
-    else if (g_works && t > 8000 && t < 40000) known = g_period = t;
-    else { g_works = 0; g_period = 16667; }
+    i = GetThreadPriority(GetCurrentThread());
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);     /* for half a second, and it sleeps most of that */
+    g_works = findClock(&c, &known);
+    SetThreadPriority(GetCurrentThread(), i);
     if (!g_works) g_period = 16667;
     esc(ESC_HIDE, 4, &idx, 0, NULL);
     address(ESC_BOTH, g_slot[0].mem.phys); g_slot[0].state = SHOWN;

@@ -299,16 +299,17 @@ static unsigned char g_rx[262144];        /* 256 KiB reassembly buffer */
 #define WM_HOSTUI    (WM_APP + 0x32)     /* link thread -> window: show the car's own screen */
 #define WM_STATUS    (WM_APP + 0x33)     /* any thread -> window: the connection page has news */
 
-static void needKey(void) { cplink_send_command(&g_lk, CPCMD_KEYFRAME); }
+/* Android Auto sets up its whole screen anew for a key picture: only when there is no picture otherwise */
+static void needKey(int late) { if (!late || g_lk.mode != CP_MODE_ANDROIDAUTO) cplink_send_command(&g_lk, CPCMD_KEYFRAME); }
 static void cb_video(const unsigned char *d, int n, void *c)
 {
     (void)c;
     cpvideo_frame(d, n);                  /* queued; decoded and drawn on cpvideo's own thread */
 }
-static void cb_audio(const unsigned char *d, int n, int rate, int ch, void *c)
+static void cb_audio(const unsigned char *d, int n, int rate, int ch, int stream, void *c)
 {
     (void)c;
-    cpaudio_feed(d, n, rate, ch, 16);     /* PCM -> waveOut (amp already on our source via grabAudio) */
+    cpaudio_feed(d, n, rate, ch, 16, stream);     /* PCM -> waveOut (amp already on our source via grabAudio) */
 }
 static void micSink(const void *pcm, int len, int rate, void *c) { (void)c; cplink_send_mic(&g_lk, pcm, len, rate); }
 static void cb_mic(int rate, void *c) { (void)c; cpmic_set(rate, micSink, NULL); }
@@ -789,7 +790,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show)
     g_t0 = GetTickCount();
     readSlotConfig();
     GetLocalTime(&st);
-    LG(L"\r\n======== cpview v28 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
+    LG(L"\r\n======== cpview v31 (auto-arm, kill file only, dongle link + usb driver, sw decoder) %04u-%02u-%02u %02u:%02u:%02u  mode=%s class=\"%s\" idx=%d\r\n",
        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
        g_passive ? L"DEV/PASSIVE(no kronos)" : L"CITIZEN(auto-arm, kill-file first)", g_slotName, g_slotIdx);
 

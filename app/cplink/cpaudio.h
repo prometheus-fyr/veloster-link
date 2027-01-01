@@ -3,14 +3,15 @@
  *
  * The amp plays this only while phoenix' active audio source is our SoC/USB-media path, so cpview
  * calls grabAudio() (phoenix RELEASE_SOUND) around playback; cpaudio just streams PCM to waveOut.
- * Keeps one output per stream format, so music and directions can play at the same time.
+ * Keeps one output for each stream and format, so music and directions play at the same time.
  */
 #ifndef CPAUDIO_H
 #define CPAUDIO_H
 #include <windows.h>
 
-/* feed one PCM chunk; opens/reopens waveOut as needed. rate e.g. 44100/48000/16000, ch 1/2, bits 16. */
-void cpaudio_feed(const void *pcm, int len, int rate, int ch, int bits);
+/* feed one PCM chunk; opens/reopens waveOut as needed. rate e.g. 44100/48000/16000, ch 1/2, bits 16.
+ * stream: the number the dongle gives it, 1 = music, Siri, calls; 2 = directions. */
+void cpaudio_feed(const void *pcm, int len, int rate, int ch, int bits, int stream);
 void cpaudio_close(void);
 
 #endif /* CPAUDIO_H */

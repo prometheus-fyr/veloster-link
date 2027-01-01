@@ -26,7 +26,7 @@ static CRITICAL_SECTION g_dLock;        /* the bitmap, between the worker and WM
 static HANDLE g_ev;
 static HWND  g_wnd;
 static int   g_w, g_h, g_ready;
-static void (*g_needKey)(void);
+static void (*g_needKey)(int late);     /* late: only to catch up, else there is no picture without */
 static DWORD g_keyAsked;
 static int   g_asked;
 static int   g_skipped;                 /* pictures left out to catch up, for the log (g_qLock) */
@@ -50,26 +50,30 @@ static HBRUSH g_brush;                  /* of that colour */
 
 static int exists(const WCHAR *p) { return GetFileAttributes(p) != 0xFFFFFFFF; }
 
-static void askKey(void)
+static unsigned char g_cfg[256];        /* SPS and PPS that came without a picture (link thread) */
+static int   g_cfgLen;
+
+static void askKey(int late)
 {
     DWORD now = GetTickCount();
     if (g_asked && now - g_keyAsked < KEY_MS) return;
     g_asked = 1; g_keyAsked = now;
-    if (g_needKey) g_needKey();
+    if (g_needKey) g_needKey(late);
 }
 
-/* does this picture stand on its own (IDR slice inside)? */
-static int isKey(const unsigned char *p, int n)
+/* does this picture stand on its own (IDR slice inside)? -1 = no picture at all. sps: does it say what size it is? */
+static int isKey(const unsigned char *p, int n, int *sps)
 {
-    int i;
+    int i; *sps = 0;
     for (i = 0; i + 3 < n; i++)
         if (!p[i] && !p[i + 1] && p[i + 2] == 1) {
             int t = p[i + 3] & 31;
             if (t == 5) return 1;
             if (t == 1) return 0;
+            if (t == 7) *sps = 1;
             i += 3;
         }
-    return 0;
+    return -1;
 }
 
 /* room for len bytes in one piece, -1 = full. Call with g_qLock held */
@@ -88,29 +92,37 @@ static int place(int len)
 
 void cpvideo_frame(const unsigned char *d, int len)
 {
-    int key, at, ask = 0, late = 0;
+    int key, at, ask = 0, late = 0, sps, cfg = 0;
     if (!g_ready || len <= 0) return;
-    key = isKey(d, len);
+    key = isKey(d, len, &sps);
+    if (key < 0) {                              /* Android Auto sends SPS and PPS on their own: they belong to the next key picture */
+        if (sps) g_cfgLen = 0;
+        if (g_cfgLen + len <= (int)sizeof(g_cfg)) { memcpy(g_cfg + g_cfgLen, d, len); g_cfgLen += len; }
+        return;
+    }
+    if (key && !sps) cfg = g_cfgLen;
     EnterCriticalSection(&g_qLock);
     /* A key picture needs none before it: whatever still waits is old news. The one at the front may be in the worker's hands */
     if (key && g_qn > 1) { g_skipped += g_qn - 1; g_qn = 1; g_head = g_q[g_qr].off + g_q[g_qr].len; }
     if (g_waitKey && !key) ask = 1;
-    else if ((at = place(len)) < 0) { g_waitKey = 1; ask = 1; }   /* decoder is too slow: start over at the next IDR */
+    else if ((at = place(cfg + len)) < 0) { g_waitKey = 1; ask = 1; }   /* decoder is too slow: start over at the next IDR */
     else {
         int s = (g_qr + g_qn) % QSLOTS;
-        memcpy(g_buf + at, d, len);
+        if (cfg) memcpy(g_buf + at, g_cfg, cfg);
+        memcpy(g_buf + at + cfg, d, len); len += cfg;
         g_q[s].off = at; g_q[s].len = len; g_q[s].key = key; g_q[s].old = 0; g_q[s].at = cpite_us();
         g_head = at + len; g_qn++; g_waitKey = 0;
         late = g_soft && !key && cpite_us() - g_q[g_qr].at > LATE;
     }
     LeaveCriticalSection(&g_qLock);
-    if (ask) askKey(); else SetEvent(g_ev);
-    if (late && (!g_asked || GetTickCount() - g_keyAsked >= LATE_MS)) askKey();
+    if (ask) askKey(0); else SetEvent(g_ev);
+    if (late && (!g_asked || GetTickCount() - g_keyAsked >= LATE_MS)) askKey(1);
 }
 
 void cpvideo_reset(void)
 {
     if (!g_ready) return;
+    g_cfgLen = 0;
     EnterCriticalSection(&g_qLock);
     /* the slot at the front may be in use by the worker: it stays until the worker lets go of it */
     if (g_qn > 1) { g_qn = 1; g_head = g_q[g_qr].off + g_q[g_qr].len; }
@@ -381,12 +393,12 @@ static DWORD WINAPI worker(LPVOID arg)
             stale = g_reset;
             if (r < 0 && !stale && !g_soft) g_waitKey = 1;   /* the software decoder patches damage from the picture before */
             LeaveCriticalSection(&g_qLock);
-            if (r < 0 && !stale) askKey();
+            if (r < 0 && !stale) askKey(0);
         }
     }
 }
 
-int cpvideo_init(HWND wnd, int w, int h, void (*needKey)(void))
+int cpvideo_init(HWND wnd, int w, int h, void (*needKey)(int late))
 {
     struct { BITMAPINFOHEADER h; DWORD mask[3]; } bi; HDC dc; HANDLE t; int hw = 0;
     if (g_ready) return 0;
